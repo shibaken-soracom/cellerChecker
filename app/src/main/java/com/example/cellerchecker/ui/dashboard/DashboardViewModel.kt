@@ -32,14 +32,25 @@ class DashboardViewModel : ViewModel() {
                     if (lines.size > 1) {
                         val logs = lines.drop(1).takeLast(20).mapNotNull { line ->
                             val parts = line.split(",")
-                            if (parts.size >= 6) {
+                            if (parts.size >= 17) {
                                 CellularDataPoint(
                                     timestamp = parts[0],
                                     latitude = parts[1].toDoubleOrNull() ?: 0.0,
                                     longitude = parts[2].toDoubleOrNull() ?: 0.0,
-                                    rsrp = parts[3].toIntOrNull() ?: -1,
-                                    rsrq = parts[4].toIntOrNull() ?: -1,
-                                    status = parts[5]
+                                    ci = parts[3].toIntOrNull(),
+                                    enb = parts[4].toIntOrNull(),
+                                    cid = parts[5].toIntOrNull(),
+                                    tac = parts[6].toIntOrNull(),
+                                    pci = parts[7].toIntOrNull(),
+                                    bw = parts[8].toIntOrNull(),
+                                    earfcn = parts[9].toIntOrNull(),
+                                    rssi = parts[10].toIntOrNull(),
+                                    rsrp = parts[11].toIntOrNull(),
+                                    rsrq = parts[12].toIntOrNull(),
+                                    snr = parts[13].toDoubleOrNull(),
+                                    cqi = parts[14].toIntOrNull(),
+                                    ta = parts[15].toIntOrNull(),
+                                    status = parts[16]
                                 )
                             } else null
                         }.reversed()

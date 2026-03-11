@@ -29,9 +29,12 @@ class TrackingService : Service() {
     private lateinit var telephonyManager: TelephonyManager
     private lateinit var logger: CSVLogger
 
-    private var currentRsrp: Int = -1
-    private var currentRsrq: Int = -1
-    private var currentStatus: String = "Unknown"
+    private var currentMetrics = CellularDataPoint(
+        timestamp = "",
+        latitude = 0.0,
+        longitude = 0.0,
+        status = "Unknown"
+    )
 
     private val NOTIFICATION_ID = 1
     private val CHANNEL_ID = "tracking_channel"
@@ -77,7 +80,7 @@ class TrackingService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("CellerChecker Active")
-            .setContentText("Recording cellular performance in the background...")
+            .setContentText("Recording detailed LTE metrics...")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -85,64 +88,87 @@ class TrackingService : Service() {
     }
 
     private fun setupTelephonyCallback() {
+        val executor = ContextCompat.getMainExecutor(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             telephonyManager.registerTelephonyCallback(
-                ContextCompat.getMainExecutor(this),
-                object : TelephonyCallback(), TelephonyCallback.SignalStrengthsListener, TelephonyCallback.ServiceStateListener {
-                    override fun onSignalStrengthsChanged(signalStrength: SignalStrength) {
-                        updateSignalMetrics(signalStrength)
+                executor,
+                object : TelephonyCallback(), TelephonyCallback.CellInfoListener, TelephonyCallback.ServiceStateListener {
+                    override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) {
+                        updateDetailedMetrics(cellInfo)
                     }
 
                     override fun onServiceStateChanged(serviceState: ServiceState) {
-                        currentStatus = when (serviceState.state) {
+                        val status = when (serviceState.state) {
                             ServiceState.STATE_IN_SERVICE -> "In Service"
                             ServiceState.STATE_OUT_OF_SERVICE -> "Out of Service"
                             ServiceState.STATE_EMERGENCY_ONLY -> "Emergency Only"
                             ServiceState.STATE_POWER_OFF -> "Power Off"
                             else -> "Unknown"
                         }
+                        currentMetrics = currentMetrics.copy(status = status)
                     }
                 }
             )
         } else {
             telephonyManager.listen(object : PhoneStateListener() {
-                override fun onSignalStrengthsChanged(signalStrength: SignalStrength?) {
-                    signalStrength?.let { updateSignalMetrics(it) }
+                override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>?) {
+                    cellInfo?.let { updateDetailedMetrics(it) }
                 }
 
                 override fun onServiceStateChanged(serviceState: ServiceState?) {
-                    currentStatus = serviceState?.let {
+                    val status = serviceState?.let {
                         when (it.state) {
                             ServiceState.STATE_IN_SERVICE -> "In Service"
                             ServiceState.STATE_OUT_OF_SERVICE -> "Out of Service"
                             else -> "Unknown"
                         }
                     } ?: "Unknown"
+                    currentMetrics = currentMetrics.copy(status = status)
                 }
-            }, PhoneStateListener.LISTEN_SIGNAL_STRENGTHS or PhoneStateListener.LISTEN_SERVICE_STATE)
+            }, PhoneStateListener.LISTEN_CELL_INFO or PhoneStateListener.LISTEN_SERVICE_STATE)
         }
     }
 
-    private fun updateSignalMetrics(signalStrength: SignalStrength) {
-        val cellSignalStrengths = signalStrength.cellSignalStrengths
-        for (css in cellSignalStrengths) {
-            if (css is CellSignalStrengthLte) {
-                currentRsrp = css.rsrp
-                currentRsrq = css.rsrq
+    private fun updateDetailedMetrics(cellInfoList: List<CellInfo>) {
+        for (info in cellInfoList) {
+            if (info is CellInfoLte && info.isRegistered) {
+                val identity = info.cellIdentity
+                val signal = info.cellSignalStrength
                 
-                // Update repository immediately for real-time dashboard
-                serviceScope.launch {
-                    val location = getLastLocation()
-                    val dataPoint = CellularDataPoint(
-                        timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
-                        latitude = location?.latitude ?: 0.0,
-                        longitude = location?.longitude ?: 0.0,
-                        rsrp = currentRsrp,
-                        rsrq = currentRsrq,
-                        status = currentStatus
-                    )
-                    TrackingRepository.updateDataPoint(dataPoint)
-                }
+                val ci = if (identity.ci != Int.MAX_VALUE) identity.ci else null
+                val pci = if (identity.pci != Int.MAX_VALUE) identity.pci else null
+                val tac = if (identity.tac != Int.MAX_VALUE) identity.tac else null
+                val earfcn = if (identity.earfcn != Int.MAX_VALUE) identity.earfcn else null
+                val bw = if (identity.bandwidth != Int.MAX_VALUE) identity.bandwidth else null
+                
+                val enb = ci?.let { it / 256 }
+                val cid = ci?.let { it % 256 }
+
+                val rsrp = if (signal.rsrp != Int.MAX_VALUE) signal.rsrp else null
+                val rsrq = if (signal.rsrq != Int.MAX_VALUE) signal.rsrq else null
+                val rssi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && signal.rssi != Int.MAX_VALUE) signal.rssi else null
+                val snr = if (signal.rssnr != Int.MAX_VALUE) signal.rssnr.toDouble() / 10.0 else null
+                val cqi = if (signal.cqi != Int.MAX_VALUE) signal.cqi else null
+                val ta = if (signal.timingAdvance != Int.MAX_VALUE) signal.timingAdvance else null
+
+                currentMetrics = currentMetrics.copy(
+                    ci = ci,
+                    enb = enb,
+                    cid = cid,
+                    pci = pci,
+                    tac = tac,
+                    earfcn = earfcn,
+                    bw = bw,
+                    rsrp = rsrp,
+                    rsrq = rsrq,
+                    rssi = rssi,
+                    snr = snr,
+                    cqi = cqi,
+                    ta = ta
+                )
+                
+                // Real-time update for UI
+                TrackingRepository.updateDataPoint(currentMetrics)
                 break
             }
         }
@@ -172,18 +198,13 @@ class TrackingService : Service() {
 
     private suspend fun collectAndLogData() {
         val location = getLastLocation()
-        location?.let {
-            val dataPoint = CellularDataPoint(
-                timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
-                latitude = it.latitude,
-                longitude = it.longitude,
-                rsrp = currentRsrp,
-                rsrq = currentRsrq,
-                status = currentStatus
-            )
-            logger.logDataPoint(dataPoint)
-            TrackingRepository.updateDataPoint(dataPoint)
-        }
+        currentMetrics = currentMetrics.copy(
+            timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
+            latitude = location?.latitude ?: 0.0,
+            longitude = location?.longitude ?: 0.0
+        )
+        logger.logDataPoint(currentMetrics)
+        TrackingRepository.updateDataPoint(currentMetrics)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
