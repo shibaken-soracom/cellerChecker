@@ -1,0 +1,32 @@
+package com.example.cellerchecker.data.logging
+
+import android.content.Context
+import com.example.cellerchecker.data.model.CellularDataPoint
+import java.io.File
+import java.io.FileWriter
+import java.io.IOException
+
+class CSVLogger(private val context: Context) {
+    private val fileName = "cell_logs.csv"
+    private val header = "timestamp,latitude,longitude,rsrp,rsrq,status"
+
+    fun logDataPoint(dataPoint: CellularDataPoint) {
+        val file = File(context.getExternalFilesDir(null), fileName)
+        val fileExists = file.exists()
+
+        try {
+            FileWriter(file, true).use { writer ->
+                if (!fileExists) {
+                    writer.append(header).append("\n")
+                }
+                writer.append(dataPoint.toCsvRow()).append("\n")
+            }
+        } catch (e: IOException) {
+            e.printStackTrace()
+        }
+    }
+
+    fun getLogFile(): File {
+        return File(context.getExternalFilesDir(null), fileName)
+    }
+}

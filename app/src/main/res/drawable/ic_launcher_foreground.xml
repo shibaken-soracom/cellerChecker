@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- White Location Pin (Main Icon Body) -->
+    <!-- Centered in the 66x66 safe zone (21,21 to 87,87) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,22 C42,22 32,32 32,44 C32,61 54,86 54,86 C54,86 76,61 76,44 C76,32 66,22 54,22 Z" />
+
+    <!-- Signal Bars inside the pin (Representing Cellular Data) -->
+    <path
+        android:fillColor="#3F51B5"
+        android:pathData="M43,58 h5 v4 h-5 z" />
+    <path
+        android:fillColor="#3F51B5"
+        android:pathData="M49,54 h5 v8 h-5 z" />
+    <path
+        android:fillColor="#3F51B5"
+        android:pathData="M55,50 h5 v12 h-5 z" />
+    <path
+        android:fillColor="#3F51B5"
+        android:pathData="M61,46 h5 v16 h-5 z" />
+
+    <!-- Small Checkmark (Representing 'Checker') -->
+    <path
+        android:fillColor="#4CAF50"
+        android:pathData="M51,35 l3,3 l7,-7 l2,2 l-9,9 l-5,-5 z" />
+</vector>
