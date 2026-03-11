@@ -8,7 +8,7 @@ import java.io.IOException
 
 class CSVLogger(private val context: Context) {
     private val fileName = "cell_logs.csv"
-    private val header = "timestamp,lat,lon,ci,enb,cid,tac,pci,bw,earfcn,rssi,rsrp,rsrq,snr,cqi,ta,status"
+    private val header = "timestamp,latitude,longitude,ci,enb,cid,tac,pci,bw,earfcn,rssi,rsrp,rsrq,snr,cqi,ta,status"
 
     fun logDataPoint(dataPoint: CellularDataPoint) {
         val file = File(context.getExternalFilesDir(null), fileName)
@@ -20,6 +20,18 @@ class CSVLogger(private val context: Context) {
                     writer.append(header).append("\n")
                 }
                 writer.append(dataPoint.toCsvRow()).append("\n")
+            }
+        } catch (e: IOException) {
+            e.printStackTrace()
+        }
+    }
+
+    fun clearLogs() {
+        val file = File(context.getExternalFilesDir(null), fileName)
+        try {
+            // Overwrite with just the header
+            FileWriter(file, false).use { writer ->
+                writer.append(header).append("\n")
             }
         } catch (e: IOException) {
             e.printStackTrace()

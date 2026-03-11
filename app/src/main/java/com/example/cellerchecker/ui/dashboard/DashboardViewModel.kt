@@ -55,11 +55,22 @@ class DashboardViewModel : ViewModel() {
                             } else null
                         }.reversed()
                         _recentLogs.value = logs
+                    } else {
+                        _recentLogs.value = emptyList()
                     }
                 } catch (e: Exception) {
                     e.printStackTrace()
                 }
+            } else {
+                _recentLogs.value = emptyList()
             }
+        }
+    }
+
+    fun clearLogs(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            CSVLogger(context).clearLogs()
+            loadRecentLogs(context)
         }
     }
 

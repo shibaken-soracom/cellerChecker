@@ -31,9 +31,31 @@ fun DashboardScreen(
     val recentLogs by viewModel.recentLogs.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    var showClearConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.loadRecentLogs(context)
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Clear Logs") },
+            text = { Text("Are you sure you want to delete all recorded logs? This action cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.clearLogs(context)
+                    showClearConfirm = false
+                }) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -41,6 +63,11 @@ fun DashboardScreen(
             CenterAlignedTopAppBar(
                 title = { Text("CellerChecker", fontWeight = FontWeight.Bold) },
                 actions = {
+                    if (selectedTab == 1) {
+                        IconButton(onClick = { showClearConfirm = true }) {
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Logs")
+                        }
+                    }
                     IconButton(onClick = { viewModel.exportLogs(context) }) {
                         Icon(Icons.Rounded.Share, contentDescription = "Export Logs")
                     }
@@ -241,8 +268,16 @@ fun RecentLogsView(logs: List<CellularDataPoint>) {
             Text("Recent Log Entries", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
         }
-        items(logs) { log ->
-            LogItem(log)
+        if (logs.isEmpty()) {
+            item {
+                Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("No logs recorded yet.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        } else {
+            items(logs) { log ->
+                LogItem(log)
+            }
         }
     }
 }

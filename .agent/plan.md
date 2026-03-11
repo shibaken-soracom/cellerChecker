@@ -1,27 +1,27 @@
 # Project Plan
 
-CellerChecker: A cellular signal and location logging app. Extend it to capture detailed LTE metrics: CI, eNB, CID, TAC, PCI, BW, EARFCN, RSSI, SNR, CQI, TA.
+CellerChecker: A cellular signal and location logging app. Extend it to capture detailed LTE metrics: CI, eNB, CID, TAC, PCI, BW, EARFCN, RSSI, SNR, CQI, TA. Add log clearing functionality.
 
 ## Project Brief
 
 # Project Brief: CellerChecker
 
 ## Features
-- **Comprehensive LTE Metric Capture**: Periodically monitors and logs a wide array of cellular parameters including Cell Identity (CI), eNodeB (eNB), Cell ID (CID), Tracking Area Code (TAC), Physical Cell ID (PCI), Bandwidth (BW), EARFCN, and signal quality metrics (RSSI, SNR, CQI, TA, RSRP, and RSRQ).
-- **Persistent Background Logging**: A specialized service that continues to record location coordinates and cellular signal data even while the app is in the background or the device is locked.
-- **Real-Time Signal Dashboard**: A high-vibrancy Material 3 dashboard that provides a live view of current network metrics, connection status, and GPS coordinates.
-- **Automated CSV Export**: Records all captured data points with timestamps into a structured CSV file for easy retrieval and external analysis.
+- **Advanced LTE Metric Capture**: Periodically logs high-granularity cellular data including Cell Identity (CI), eNodeB (eNB), Cell ID (CID), TAC, PCI, Bandwidth (BW), EARFCN, and signal quality metrics (RSSI, RSRP, RSRQ, SNR, CQI, TA).
+- **Persistent Background Monitoring**: A background service that ensures continuous recording of location and network metrics even when the device is locked or the app is not in the foreground.
+- **Real-Time Data Dashboard**: A Material 3 dashboard displaying a live feed of current coordinates, signal strength, and network identifiers in a vibrant, easy-to-read layout.
+- **Log Management & CSV Export**: Automatically maintains a structured CSV log with the required header format (`timestamp,latitude,longitude...`) and provides a "Clear Logs" feature to reset existing data.
 
 ## High-Level Technical Stack
-- **Kotlin**: The core programming language for the application.
-- **Jetpack Compose**: Used to build the modern, Material 3-compliant user interface.
-- **Kotlin Coroutines & Flow**: For managing periodic background sampling and reactive UI state updates.
-- **KSP (Kotlin Symbol Processing)**: For high-performance code generation.
-- **TelephonyManager & Fused Location Provider**: Key Android APIs used to extract low-level LTE metrics and accurate location data.
-- **WorkManager**: To ensure reliable data logging tasks and periodic cleanup.
+- **Kotlin**: The core language for modern, safe Android development.
+- **Jetpack Compose**: For a declarative Material 3 UI with full edge-to-edge support.
+- **Kotlin Coroutines & Flow**: To handle asynchronous background sampling and real-time UI updates efficiently.
+- **KSP (Kotlin Symbol Processing)**: For optimized code generation.
+- **TelephonyManager & Fused Location Provider**: Key Android APIs for extracting detailed LTE network statistics and precise GPS coordinates.
+- **WorkManager**: To manage periodic logging tasks and ensure reliability across system reboots.
 
 ## Implementation Steps
-**Total Duration:** 34m 23s
+**Total Duration:** 36m 26s
 
 ### Task_1_Setup_Permissions_Theme: Configure AndroidManifest with permissions (ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, ACCESS_BACKGROUND_LOCATION, READ_PHONE_STATE, POST_NOTIFICATIONS, FOREGROUND_SERVICE). Implement an energetic M3 theme with edge-to-edge support and a permission onboarding flow using Accompanist Permissions.
 - **Status:** COMPLETED
@@ -66,13 +66,6 @@ CellerChecker: A cellular signal and location logging app. Extend it to capture 
 ### Task_4_Run_And_Verify: Finalize the application by adding an adaptive app icon matching the 'CellerChecker' function. Conduct comprehensive verification for stability and requirement alignment. Instruct the critic_agent to verify application stability (no crashes), confirm alignment with user requirements, and report any critical UI issues.
 - **Status:** COMPLETED
 - **Updates:** Successfully finalized Task_4_Run_And_Verify for CellerChecker.
-Key actions:
-- Adaptive App Icon: Verified and updated the adaptive app icon with brand-consistent colors.
-- Metric Verification: Confirmed that all 17 metrics (CI, eNB, CID, TAC, PCI, BW, EARFCN, RSSI, RSRP, RSRQ, SNR, CQI, TA, Latitude, Longitude, Status, and Timestamp) are captured, logged, and displayed.
-- Dashboard: Verified the UI layout with logical sections for Identifiers, Signal Quality, and Frequency/Bandwidth.
-- CSV Logger: Confirmed the 17-column CSV format and header alignment.
-- Code Cleanup: Removed debug logs and placeholder strings.
-- Build & Stability: Verified build pass with targetSdk 35 and background service lifecycle.
 - **Acceptance Criteria:**
   - Adaptive app icon implemented
   - Build pass and app does not crash
@@ -80,4 +73,31 @@ Key actions:
   - Verified background logging persistence and accurate metric capture
   - Final stability check completed by critic_agent
 - **Duration:** 1m 12s
+
+### Task_6_Clear_Logs: Implement the 'Clear Logs' functionality. Add a button or menu action to the UI that allows users to delete the recorded CSV data. Ensure the UI updates immediately to reflect the cleared state.
+- **Status:** COMPLETED
+- **Updates:** Successfully implemented Task_6_Clear_Logs for CellerChecker.
+Key actions:
+- Clear Logs Logic: Updated CSVLogger with a clearLogs() method that truncates the CSV file while preserving the 17-column header.
+- ViewModel: Added clearLogs(context) to DashboardViewModel to execute the clearing operation and refresh the UI state.
+- UI Update: Replaced the "Refresh" button in the Logs tab with a "Clear" action (DeleteSweep icon).
+- User Confirmation: Implemented an AlertDialog to confirm log deletion before executing.
+- Empty State: Updated the Logs view to show a "No logs recorded yet" message after clearing.
+- Build: Verified build and functional performance. New logs continue to append correctly after clearing.
+- **Acceptance Criteria:**
+  - Action to clear logs is implemented in the UI
+  - Executing 'Clear Logs' deletes or empties the local CSV file
+  - Dashboard or log view updates to show no data after clearing
+  - Build pass and app does not crash
+- **Duration:** 2m 3s
+
+### Task_7_Final_Run_And_Verify: Conduct a final end-to-end verification of the updated application, including the new clear logs feature and extended LTE metrics. Instruct the critic_agent to verify application stability (no crashes), confirm alignment with user requirements, and report any critical UI issues.
+- **Status:** IN_PROGRESS
+- **Acceptance Criteria:**
+  - All LTE metrics (CI, eNB, etc.) are correctly logged and displayed
+  - Log clearing works reliably without side effects
+  - Background service remains stable
+  - Build pass and app does not crash
+  - Final stability check completed by critic_agent
+- **StartTime:** 2026-03-12 04:57:20 JST
 
