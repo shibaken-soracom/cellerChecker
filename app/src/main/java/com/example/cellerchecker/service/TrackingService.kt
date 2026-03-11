@@ -33,7 +33,7 @@ class TrackingService : Service() {
         timestamp = "",
         latitude = 0.0,
         longitude = 0.0,
-        status = "Unknown"
+        status = "Disconnected"
     )
 
     private val NOTIFICATION_ID = 1
@@ -58,6 +58,38 @@ class TrackingService : Service() {
         setupTelephonyCallback()
         startDataCollectionLoop()
         TrackingRepository.setServiceRunning(true)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_REFRESH) {
+            serviceScope.launch {
+                refreshData()
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    private suspend fun refreshData() {
+        val location = getLastLocation()
+        // Force manual cell info request
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                telephonyManager.requestCellInfoUpdate(ContextCompat.getMainExecutor(this), object : TelephonyManager.CellInfoCallback() {
+                    override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
+                        updateDetailedMetrics(cellInfo)
+                    }
+                })
+            } else {
+                telephonyManager.allCellInfo?.let { updateDetailedMetrics(it) }
+            }
+        }
+        
+        currentMetrics = currentMetrics.copy(
+            timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
+            latitude = location?.latitude ?: 0.0,
+            longitude = location?.longitude ?: 0.0
+        )
+        TrackingRepository.updateDataPoint(currentMetrics)
     }
 
     private fun createNotificationChannel() {
@@ -100,12 +132,18 @@ class TrackingService : Service() {
                     override fun onServiceStateChanged(serviceState: ServiceState) {
                         val status = when (serviceState.state) {
                             ServiceState.STATE_IN_SERVICE -> "In Service"
-                            ServiceState.STATE_OUT_OF_SERVICE -> "Out of Service"
+                            ServiceState.STATE_OUT_OF_SERVICE -> "No Service"
                             ServiceState.STATE_EMERGENCY_ONLY -> "Emergency Only"
                             ServiceState.STATE_POWER_OFF -> "Power Off"
                             else -> "Unknown"
                         }
-                        currentMetrics = currentMetrics.copy(status = status)
+                        
+                        if (status != "In Service") {
+                            resetCellularMetrics(status)
+                        } else {
+                            currentMetrics = currentMetrics.copy(status = status)
+                        }
+                        TrackingRepository.updateDataPoint(currentMetrics)
                     }
                 }
             )
@@ -119,23 +157,50 @@ class TrackingService : Service() {
                     val status = serviceState?.let {
                         when (it.state) {
                             ServiceState.STATE_IN_SERVICE -> "In Service"
-                            ServiceState.STATE_OUT_OF_SERVICE -> "Out of Service"
+                            ServiceState.STATE_OUT_OF_SERVICE -> "No Service"
                             else -> "Unknown"
                         }
                     } ?: "Unknown"
-                    currentMetrics = currentMetrics.copy(status = status)
+                    
+                    if (status != "In Service") {
+                        resetCellularMetrics(status)
+                    } else {
+                        currentMetrics = currentMetrics.copy(status = status)
+                    }
+                    TrackingRepository.updateDataPoint(currentMetrics)
                 }
             }, PhoneStateListener.LISTEN_CELL_INFO or PhoneStateListener.LISTEN_SERVICE_STATE)
         }
     }
 
+    private fun resetCellularMetrics(status: String) {
+        currentMetrics = currentMetrics.copy(
+            ci = null,
+            enb = null,
+            cid = null,
+            pci = null,
+            tac = null,
+            earfcn = null,
+            bw = null,
+            rsrp = null,
+            rsrq = null,
+            rssi = null,
+            snr = null,
+            cqi = null,
+            ta = null,
+            status = status
+        )
+    }
+
     private fun updateDetailedMetrics(cellInfoList: List<CellInfo>) {
+        var registeredCellFound = false
         for (info in cellInfoList) {
             if (info is CellInfoLte && info.isRegistered) {
+                registeredCellFound = true
                 val identity = info.cellIdentity
                 val signal = info.cellSignalStrength
                 
-                val ci = if (identity.ci != Int.MAX_VALUE) identity.ci else null
+                val ci = if (identity.ci != Int.MAX_VALUE && identity.ci != 0) identity.ci else null
                 val pci = if (identity.pci != Int.MAX_VALUE) identity.pci else null
                 val tac = if (identity.tac != Int.MAX_VALUE) identity.tac else null
                 val earfcn = if (identity.earfcn != Int.MAX_VALUE) identity.earfcn else null
@@ -164,13 +229,20 @@ class TrackingService : Service() {
                     rssi = rssi,
                     snr = snr,
                     cqi = cqi,
-                    ta = ta
+                    ta = ta,
+                    status = "In Service"
                 )
                 
                 // Real-time update for UI
                 TrackingRepository.updateDataPoint(currentMetrics)
                 break
             }
+        }
+        
+        if (!registeredCellFound) {
+             val newStatus = if (currentMetrics.status == "In Service") "Searching..." else currentMetrics.status
+             resetCellularMetrics(newStatus)
+             TrackingRepository.updateDataPoint(currentMetrics)
         }
     }
 
@@ -213,5 +285,9 @@ class TrackingService : Service() {
         super.onDestroy()
         TrackingRepository.setServiceRunning(false)
         serviceJob.cancel()
+    }
+
+    companion object {
+        const val ACTION_REFRESH = "com.example.cellerchecker.ACTION_REFRESH"
     }
 }

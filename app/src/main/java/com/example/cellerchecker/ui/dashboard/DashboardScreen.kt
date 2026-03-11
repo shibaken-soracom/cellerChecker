@@ -29,6 +29,7 @@ fun DashboardScreen(
     val currentData by viewModel.currentDataPoint.collectAsStateWithLifecycle()
     val isRunning by viewModel.isServiceRunning.collectAsStateWithLifecycle()
     val recentLogs by viewModel.recentLogs.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -63,6 +64,14 @@ fun DashboardScreen(
             CenterAlignedTopAppBar(
                 title = { Text("CellerChecker", fontWeight = FontWeight.Bold) },
                 actions = {
+                    if (selectedTab == 0) {
+                        IconButton(
+                            onClick = { viewModel.refreshStatus(context) },
+                            enabled = !isRefreshing
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = "Reload Metrics")
+                        }
+                    }
                     if (selectedTab == 1) {
                         IconButton(onClick = { showClearConfirm = true }) {
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Logs")
@@ -103,7 +112,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            ServiceStatusBanner(isRunning)
+            ServiceStatusBanner(isRunning, currentData?.status)
 
             if (selectedTab == 0) {
                 RealTimeMonitor(currentData)
@@ -115,8 +124,20 @@ fun DashboardScreen(
 }
 
 @Composable
-fun ServiceStatusBanner(isRunning: Boolean) {
-    val backgroundColor = if (isRunning) Color(0xFF4CAF50) else Color(0xFFF44336)
+fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?) {
+    val backgroundColor = when {
+        !isRunning -> Color(0xFFF44336)
+        networkStatus == "In Service" -> Color(0xFF4CAF50)
+        networkStatus == "Searching..." -> Color(0xFFFF9800)
+        else -> Color(0xFF757575)
+    }
+    
+    val statusText = when {
+        !isRunning -> "Tracking Service Stopped"
+        networkStatus == "In Service" -> "Tracking Service Active"
+        else -> "Tracking Service Active ($networkStatus)"
+    }
+
     Surface(
         color = backgroundColor,
         contentColor = Color.White,
@@ -128,13 +149,15 @@ fun ServiceStatusBanner(isRunning: Boolean) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (isRunning) Icons.Rounded.PlayArrow else Icons.Rounded.Stop,
+                imageVector = if (isRunning && networkStatus == "In Service") Icons.Rounded.PlayArrow 
+                             else if (isRunning) Icons.Rounded.Sync
+                             else Icons.Rounded.Stop,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = if (isRunning) "Tracking Service Active" else "Tracking Service Stopped",
+                text = statusText,
                 style = MaterialTheme.typography.labelLarge
             )
         }
@@ -157,13 +180,13 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        MetricSmallItem(label = "CI", value = data?.ci?.toString() ?: "N/A")
-                        MetricSmallItem(label = "eNB", value = data?.enb?.toString() ?: "N/A")
-                        MetricSmallItem(label = "CID", value = data?.cid?.toString() ?: "N/A")
+                        MetricSmallItem(label = "CI", value = data?.ci?.toString() ?: "—")
+                        MetricSmallItem(label = "eNB", value = data?.enb?.toString() ?: "—")
+                        MetricSmallItem(label = "CID", value = data?.cid?.toString() ?: "—")
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        MetricSmallItem(label = "TAC", value = data?.tac?.toString() ?: "N/A")
-                        MetricSmallItem(label = "PCI", value = data?.pci?.toString() ?: "N/A")
+                        MetricSmallItem(label = "TAC", value = data?.tac?.toString() ?: "—")
+                        MetricSmallItem(label = "PCI", value = data?.pci?.toString() ?: "—")
                     }
                 }
             }
@@ -176,14 +199,14 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        MetricItem(label = "RSRP", value = "${data?.rsrp ?: -1} dBm", color = getRsrpColor(data?.rsrp ?: -1))
-                        MetricItem(label = "RSRQ", value = "${data?.rsrq ?: -1} dB", color = getRsrqColor(data?.rsrq ?: -1))
-                        MetricItem(label = "RSSI", value = "${data?.rssi ?: -1} dBm", color = Color.Gray)
+                        MetricItem(label = "RSRP", value = data?.rsrp?.let { "$it dBm" } ?: "—", color = getRsrpColor(data?.rsrp ?: -1))
+                        MetricItem(label = "RSRQ", value = data?.rsrq?.let { "$it dB" } ?: "—", color = getRsrqColor(data?.rsrq ?: -1))
+                        MetricItem(label = "RSSI", value = data?.rssi?.let { "$it dBm" } ?: "—", color = Color.Gray)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        MetricItem(label = "SNR", value = "${data?.snr ?: "N/A"} dB", color = Color.Gray)
-                        MetricItem(label = "CQI", value = data?.cqi?.toString() ?: "N/A", color = Color.Gray)
-                        MetricItem(label = "TA", value = data?.ta?.toString() ?: "N/A", color = Color.Gray)
+                        MetricItem(label = "SNR", value = data?.snr?.let { "$it dB" } ?: "—", color = Color.Gray)
+                        MetricItem(label = "CQI", value = data?.cqi?.toString() ?: "—", color = Color.Gray)
+                        MetricItem(label = "TA", value = data?.ta?.toString() ?: "—", color = Color.Gray)
                     }
                 }
             }
@@ -195,8 +218,8 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             icon = Icons.Rounded.WifiTethering,
             content = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    MetricSmallItem(label = "EARFCN", value = data?.earfcn?.toString() ?: "N/A")
-                    MetricSmallItem(label = "BW", value = "${data?.bw ?: "N/A"} MHz")
+                    MetricSmallItem(label = "EARFCN", value = data?.earfcn?.toString() ?: "—")
+                    MetricSmallItem(label = "BW", value = data?.bw?.let { "$it MHz" } ?: "—")
                 }
             }
         )
@@ -207,7 +230,12 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             icon = Icons.Rounded.Info,
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Status: ${data?.status ?: "Unknown"}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    val statusColor = if (data?.status == "In Service") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    Text(
+                        text = "Status: ${data?.status ?: "Unknown"}",
+                        fontWeight = FontWeight.Bold,
+                        color = statusColor
+                    )
                     Text("Lat: ${data?.latitude ?: 0.0}", style = MaterialTheme.typography.bodyMedium)
                     Text("Lon: ${data?.longitude ?: 0.0}", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -295,14 +323,14 @@ fun LogItem(log: CellularDataPoint) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(log.timestamp.substringAfter("T").substringBefore("."), style = MaterialTheme.typography.labelSmall)
-                Text("RSRP: ${log.rsrp ?: "N/A"}", color = getRsrpColor(log.rsrp ?: -1), fontWeight = FontWeight.Bold)
+                Text("RSRP: ${log.rsrp ?: "—"}", color = getRsrpColor(log.rsrp ?: -1), fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("CI: ${log.ci ?: "N/A"}", style = MaterialTheme.typography.bodySmall)
+                Text("CI: ${log.ci ?: "—"}", style = MaterialTheme.typography.bodySmall)
                 Text(log.status, style = MaterialTheme.typography.bodySmall)
             }
         }

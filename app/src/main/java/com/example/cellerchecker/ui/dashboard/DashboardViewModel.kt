@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.cellerchecker.data.logging.CSVLogger
 import com.example.cellerchecker.data.model.CellularDataPoint
 import com.example.cellerchecker.data.repository.TrackingRepository
+import com.example.cellerchecker.service.TrackingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +23,9 @@ class DashboardViewModel : ViewModel() {
 
     private val _recentLogs = MutableStateFlow<List<CellularDataPoint>>(emptyList())
     val recentLogs: StateFlow<List<CellularDataPoint>> = _recentLogs.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     fun loadRecentLogs(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -64,6 +68,19 @@ class DashboardViewModel : ViewModel() {
             } else {
                 _recentLogs.value = emptyList()
             }
+        }
+    }
+
+    fun refreshStatus(context: Context) {
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            val intent = Intent(context, TrackingService::class.java).apply {
+                action = TrackingService.ACTION_REFRESH
+            }
+            context.startService(intent)
+            // Small delay to simulate loading/feedback
+            kotlinx.coroutines.delay(1000)
+            _isRefreshing.value = false
         }
     }
 
