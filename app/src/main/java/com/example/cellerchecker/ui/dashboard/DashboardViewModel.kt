@@ -5,6 +5,8 @@ import android.content.Intent
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cellerchecker.data.export.GeoJsonExporter
+import com.example.cellerchecker.data.export.KmlExporter
 import com.example.cellerchecker.data.logging.CSVLogger
 import com.example.cellerchecker.data.model.CellularDataPoint
 import com.example.cellerchecker.data.repository.TrackingRepository
@@ -14,7 +16,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+
+enum class ExportFormat(val label: String, val mimeType: String) {
+    CSV("CSV", "text/csv"),
+    GEOJSON("GeoJSON", "application/geo+json"),
+    KML("KML", "application/vnd.google-earth.kml+xml")
+}
 
 class DashboardViewModel : ViewModel() {
 
@@ -24,29 +33,21 @@ class DashboardViewModel : ViewModel() {
     private val _recentLogs = MutableStateFlow<List<CellularDataPoint>>(emptyList())
     val recentLogs: StateFlow<List<CellularDataPoint>> = _recentLogs.asStateFlow()
 
+    private val _mapLogs = MutableStateFlow<List<CellularDataPoint>>(emptyList())
+    val mapLogs: StateFlow<List<CellularDataPoint>> = _mapLogs.asStateFlow()
+
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     fun loadRecentLogs(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
-            val file = CSVLogger(context).getLogFile()
-            if (file.exists()) {
-                try {
-                    val lines = file.readLines()
-                    if (lines.size > 1) {
-                        val logs = lines.drop(1).takeLast(20)
-                            .mapNotNull { line -> CellularDataPoint.fromCsvRow(line) }
-                            .reversed()
-                        _recentLogs.value = logs
-                    } else {
-                        _recentLogs.value = emptyList()
-                    }
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-            } else {
-                _recentLogs.value = emptyList()
-            }
+            _recentLogs.value = readLoggedPoints(context, limit = 20).reversed()
+        }
+    }
+
+    fun loadMapLogs(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _mapLogs.value = readLoggedPoints(context, limit = 500)
         }
     }
 
@@ -70,20 +71,48 @@ class DashboardViewModel : ViewModel() {
         }
     }
 
-    fun exportLogs(context: Context) {
-        val file = CSVLogger(context).getLogFile()
-        if (file.exists()) {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/csv"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun exportLogs(context: Context, format: ExportFormat = ExportFormat.CSV) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val csvFile = CSVLogger(context).getLogFile()
+            if (!csvFile.exists()) return@launch
+            val file = when (format) {
+                ExportFormat.CSV -> csvFile
+                ExportFormat.GEOJSON -> File(context.getExternalFilesDir(null), "cell_logs.geojson")
+                    .apply { writeText(GeoJsonExporter.export(readLoggedPoints(context))) }
+                ExportFormat.KML -> File(context.getExternalFilesDir(null), "cell_logs.kml")
+                    .apply { writeText(KmlExporter.export(readLoggedPoints(context))) }
             }
-            context.startActivity(Intent.createChooser(intent, "Export Logs"))
+            withContext(Dispatchers.Main) {
+                shareFile(context, file, format.mimeType)
+            }
+        }
+    }
+
+    private fun shareFile(context: Context, file: File, mimeType: String) {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Export Logs"))
+    }
+
+    private fun readLoggedPoints(context: Context, limit: Int = Int.MAX_VALUE): List<CellularDataPoint> {
+        val file = CSVLogger(context).getLogFile()
+        if (!file.exists()) return emptyList()
+        return try {
+            file.readLines()
+                .drop(1)
+                .takeLast(limit)
+                .mapNotNull { line -> CellularDataPoint.fromCsvRow(line) }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            emptyList()
         }
     }
 }

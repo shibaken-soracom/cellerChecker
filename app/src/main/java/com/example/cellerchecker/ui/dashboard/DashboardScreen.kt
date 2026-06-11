@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cellerchecker.data.model.CellularDataPoint
+import com.example.cellerchecker.ui.map.MapScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -29,10 +30,12 @@ fun DashboardScreen(
     val currentData by viewModel.currentDataPoint.collectAsStateWithLifecycle()
     val isRunning by viewModel.isServiceRunning.collectAsStateWithLifecycle()
     val recentLogs by viewModel.recentLogs.collectAsStateWithLifecycle()
+    val mapLogs by viewModel.mapLogs.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showExportMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.loadRecentLogs(context)
@@ -77,8 +80,24 @@ fun DashboardScreen(
                             Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear Logs")
                         }
                     }
-                    IconButton(onClick = { viewModel.exportLogs(context) }) {
-                        Icon(Icons.Rounded.Share, contentDescription = "Export Logs")
+                    Box {
+                        IconButton(onClick = { showExportMenu = true }) {
+                            Icon(Icons.Rounded.Share, contentDescription = "Export Logs")
+                        }
+                        DropdownMenu(
+                            expanded = showExportMenu,
+                            onDismissRequest = { showExportMenu = false }
+                        ) {
+                            ExportFormat.entries.forEach { format ->
+                                DropdownMenuItem(
+                                    text = { Text("Export ${format.label}") },
+                                    onClick = {
+                                        showExportMenu = false
+                                        viewModel.exportLogs(context, format)
+                                    }
+                                )
+                            }
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -97,12 +116,21 @@ fun DashboardScreen(
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
-                    onClick = { 
+                    onClick = {
                         selectedTab = 1
                         viewModel.loadRecentLogs(context)
                     },
                     icon = { Icon(Icons.Rounded.List, null) },
                     label = { Text("Logs") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = {
+                        selectedTab = 2
+                        viewModel.loadMapLogs(context)
+                    },
+                    icon = { Icon(Icons.Rounded.Map, null) },
+                    label = { Text("Map") }
                 )
             }
         }
@@ -114,10 +142,10 @@ fun DashboardScreen(
         ) {
             ServiceStatusBanner(isRunning, currentData?.status)
 
-            if (selectedTab == 0) {
-                RealTimeMonitor(currentData)
-            } else {
-                RecentLogsView(recentLogs)
+            when (selectedTab) {
+                0 -> RealTimeMonitor(currentData)
+                1 -> RecentLogsView(recentLogs)
+                else -> MapScreen(mapLogs)
             }
         }
     }
