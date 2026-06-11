@@ -9,7 +9,7 @@ import java.io.IOException
 
 class CSVLogger(private val context: Context) {
     private val fileName = "cell_logs.csv"
-    private val header = "timestamp,latitude,longitude,carrier,ci,enb,cid,tac,pci,bw,earfcn,rssi,rsrp,rsrq,snr,cqi,ta,ping_status,ping_rtt,status,trigger"
+    private val header = "timestamp,latitude,longitude,carrier,ci,enb,cid,tac,pci,bw,earfcn,rssi,rsrp,rsrq,snr,cqi,ta,ping_status,ping_rtt,status,network_type,nci,gnb,trigger"
     private val neighborFileName = "neighbor_cells.csv"
 
     fun logDataPoint(dataPoint: CellularDataPoint) {

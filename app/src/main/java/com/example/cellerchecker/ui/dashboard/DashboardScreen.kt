@@ -197,6 +197,7 @@ fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?) {
 
 @Composable
 fun RealTimeMonitor(data: CellularDataPoint?, neighbors: List<NeighborCellInfo> = emptyList()) {
+    val isNrSa = data?.networkType == CellularDataPoint.NETWORK_TYPE_NR_SA
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -210,8 +211,13 @@ fun RealTimeMonitor(data: CellularDataPoint?, neighbors: List<NeighborCellInfo> 
             icon = Icons.Rounded.Info,
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         MetricSmallItem(label = "Carrier", value = data?.carrierName ?: "—")
+                        NetworkTypeBadge(data?.networkType)
                         val statusColor = if (data?.status == "In Service") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         Column {
                             Text("Status", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,10 +238,17 @@ fun RealTimeMonitor(data: CellularDataPoint?, neighbors: List<NeighborCellInfo> 
             icon = Icons.Rounded.Fingerprint,
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        MetricSmallItem(label = "CI", value = data?.ci?.toString() ?: "—")
-                        MetricSmallItem(label = "eNB", value = data?.enb?.toString() ?: "—")
-                        MetricSmallItem(label = "CID", value = data?.cid?.toString() ?: "—")
+                    if (isNrSa) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            MetricSmallItem(label = "NCI", value = data?.nci?.toString() ?: "—")
+                            MetricSmallItem(label = "gNB", value = data?.gnb?.toString() ?: "—")
+                        }
+                    } else {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            MetricSmallItem(label = "CI", value = data?.ci?.toString() ?: "—")
+                            MetricSmallItem(label = "eNB", value = data?.enb?.toString() ?: "—")
+                            MetricSmallItem(label = "CID", value = data?.cid?.toString() ?: "—")
+                        }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         MetricSmallItem(label = "TAC", value = data?.tac?.toString() ?: "—")
@@ -252,12 +265,12 @@ fun RealTimeMonitor(data: CellularDataPoint?, neighbors: List<NeighborCellInfo> 
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        MetricItem(label = "RSRP", value = data?.rsrp?.let { "$it dBm" } ?: "—", color = getRsrpColor(data?.rsrp ?: -1))
-                        MetricItem(label = "RSRQ", value = data?.rsrq?.let { "$it dB" } ?: "—", color = getRsrqColor(data?.rsrq ?: -1))
+                        MetricItem(label = if (isNrSa) "SS-RSRP" else "RSRP", value = data?.rsrp?.let { "$it dBm" } ?: "—", color = getRsrpColor(data?.rsrp ?: -1))
+                        MetricItem(label = if (isNrSa) "SS-RSRQ" else "RSRQ", value = data?.rsrq?.let { "$it dB" } ?: "—", color = getRsrqColor(data?.rsrq ?: -1))
                         MetricItem(label = "RSSI", value = data?.rssi?.let { "$it dBm" } ?: "—", color = Color.Gray)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        MetricItem(label = "SNR", value = data?.snr?.let { "$it dB" } ?: "—", color = Color.Gray)
+                        MetricItem(label = if (isNrSa) "SS-SINR" else "SNR", value = data?.snr?.let { "$it dB" } ?: "—", color = Color.Gray)
                         MetricItem(label = "CQI", value = data?.cqi?.toString() ?: "—", color = Color.Gray)
                         MetricItem(label = "TA", value = data?.ta?.toString() ?: "—", color = Color.Gray)
                     }
@@ -291,7 +304,12 @@ fun RealTimeMonitor(data: CellularDataPoint?, neighbors: List<NeighborCellInfo> 
             icon = Icons.Rounded.WifiTethering,
             content = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    MetricSmallItem(label = "EARFCN", value = data?.earfcn?.let { formatEarfcnWithBand(it) } ?: "—")
+                    // The earfcn field carries the NRARFCN when registered on a 5G SA cell;
+                    // the LTE band lookup only applies to EARFCN values
+                    MetricSmallItem(
+                        label = if (isNrSa) "NRARFCN" else "EARFCN",
+                        value = data?.earfcn?.let { if (isNrSa) it.toString() else formatEarfcnWithBand(it) } ?: "—"
+                    )
                     MetricSmallItem(label = "BW", value = data?.bw?.let { formatBandwidth(it) } ?: "—")
                 }
             }
@@ -347,6 +365,24 @@ fun RealTimeMonitor(data: CellularDataPoint?, neighbors: List<NeighborCellInfo> 
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier.align(Alignment.End),
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+fun NetworkTypeBadge(networkType: String?) {
+    val (label, color) = when (networkType) {
+        CellularDataPoint.NETWORK_TYPE_LTE -> "LTE" to Color(0xFF1976D2)
+        CellularDataPoint.NETWORK_TYPE_NR_NSA -> "5G NSA" to Color(0xFF7B1FA2)
+        CellularDataPoint.NETWORK_TYPE_NR_SA -> "5G SA" to Color(0xFF512DA8)
+        else -> "—" to Color.Gray
+    }
+    Surface(color = color, contentColor = Color.White, shape = MaterialTheme.shapes.small) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold
         )
     }
 }

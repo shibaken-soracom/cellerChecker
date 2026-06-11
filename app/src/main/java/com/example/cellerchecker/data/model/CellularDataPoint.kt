@@ -21,6 +21,10 @@ data class CellularDataPoint(
     val pingStatus: String? = null,
     val pingRtt: String? = null,
     val status: String,
+    // Appended to the end of the CSV row for backward compatibility
+    val networkType: String? = null,
+    val nci: Long? = null,
+    val gnb: Long? = null,
     val trigger: String? = null
 ) {
     fun toCsvRow(): String {
@@ -45,13 +49,22 @@ data class CellularDataPoint(
             pingStatus ?: "",
             pingRtt ?: "",
             status,
+            networkType ?: "",
+            nci ?: "",
+            gnb ?: "",
             trigger ?: ""
         ).joinToString(",") { escapeCsvField(it.toString()) }
     }
 
     companion object {
-        const val COLUMN_COUNT = 21
+        const val COLUMN_COUNT = 24
+
+        // Rows written before the network_type/nci/gnb/trigger columns were added
         const val LEGACY_COLUMN_COUNT = 20
+
+        const val NETWORK_TYPE_LTE = "LTE"
+        const val NETWORK_TYPE_NR_NSA = "NR-NSA"
+        const val NETWORK_TYPE_NR_SA = "NR-SA"
 
         const val TRIGGER_PERIODIC = "periodic"
         const val TRIGGER_CELL_CHANGE = "cell_change"
@@ -59,7 +72,6 @@ data class CellularDataPoint(
 
         fun fromCsvRow(line: String): CellularDataPoint? {
             val parts = splitCsvLine(line)
-            // Rows written before the trigger column was added have 20 columns
             if (parts.size < LEGACY_COLUMN_COUNT) return null
             return CellularDataPoint(
                 timestamp = parts[0],
@@ -82,7 +94,11 @@ data class CellularDataPoint(
                 pingStatus = parts[17].ifEmpty { null },
                 pingRtt = parts[18].ifEmpty { null },
                 status = parts[19],
-                trigger = parts.getOrNull(20)?.ifEmpty { null }
+                // Columns 21-24 are absent in legacy rows — fall back to null
+                networkType = parts.getOrNull(20)?.ifEmpty { null },
+                nci = parts.getOrNull(21)?.toLongOrNull(),
+                gnb = parts.getOrNull(22)?.toLongOrNull(),
+                trigger = parts.getOrNull(23)?.ifEmpty { null }
             )
         }
 

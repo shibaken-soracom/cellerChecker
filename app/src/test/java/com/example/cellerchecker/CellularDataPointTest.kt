@@ -28,6 +28,9 @@ class CellularDataPointTest {
         pingStatus = "Success",
         pingRtt = "42.3",
         status = "In Service",
+        networkType = CellularDataPoint.NETWORK_TYPE_LTE,
+        nci = null,
+        gnb = null,
         trigger = CellularDataPoint.TRIGGER_PERIODIC
     )
 
@@ -65,9 +68,13 @@ class CellularDataPointTest {
     }
 
     @Test
-    fun `legacy 20-column row parses with null trigger`() {
+    fun `legacy 20-column row parses with null extended fields`() {
         val legacy = "2026-06-11T12:34:56,35.6,139.7,SORACOM,123,4,5,6,7,8,9,-70,-95,-10,15.0,12,3,Success,42.3,In Service"
         val parsed = CellularDataPoint.fromCsvRow(legacy)!!
+        assertEquals("In Service", parsed.status)
+        assertNull(parsed.networkType)
+        assertNull(parsed.nci)
+        assertNull(parsed.gnb)
         assertNull(parsed.trigger)
     }
 
@@ -89,6 +96,35 @@ class CellularDataPointTest {
         val parsed = CellularDataPoint.fromCsvRow(point.toCsvRow())!!
         assertNull(parsed.trigger)
         assertEquals(point, parsed)
+    }
+
+    @Test
+    fun `NR data point with 36-bit NCI round trips`() {
+        val nr = CellularDataPoint(
+            timestamp = "2026-06-11T12:34:56.789",
+            latitude = 35.681236,
+            longitude = 139.767125,
+            carrierName = "SORACOM",
+            tac = 54321,
+            pci = 500,
+            earfcn = 633984, // NRARFCN carried in the earfcn field
+            rsrp = -100,     // SS-RSRP
+            rsrq = -11,      // SS-RSRQ
+            snr = 20.0,      // SS-SINR
+            pingStatus = "Success",
+            pingRtt = "28.1",
+            status = "In Service",
+            networkType = CellularDataPoint.NETWORK_TYPE_NR_SA,
+            nci = 68719476735L,            // max 36-bit NCI (2^36 - 1)
+            gnb = 68719476735L shr 12      // 24-bit gNB ID assumption
+        )
+        assertEquals(nr, CellularDataPoint.fromCsvRow(nr.toCsvRow()))
+    }
+
+    @Test
+    fun `full point csv row has all columns`() {
+        val parts = fullPoint.toCsvRow().split(",")
+        assertEquals(CellularDataPoint.COLUMN_COUNT, parts.size)
     }
 
     @Test
