@@ -1,0 +1,70 @@
+package com.example.cellerchecker
+
+import com.example.cellerchecker.data.model.CellularDataPoint
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class CellularDataPointTest {
+
+    private val fullPoint = CellularDataPoint(
+        timestamp = "2026-06-11T12:34:56.789",
+        latitude = 35.681236,
+        longitude = 139.767125,
+        carrierName = "SORACOM",
+        ci = 123456789,
+        enb = 482253,
+        cid = 21,
+        tac = 1234,
+        pci = 101,
+        bw = 20000,
+        earfcn = 1850,
+        rssi = -70,
+        rsrp = -95,
+        rsrq = -10,
+        snr = 15.0,
+        cqi = 12,
+        ta = 3,
+        pingStatus = "Success",
+        pingRtt = "42.3",
+        status = "In Service"
+    )
+
+    @Test
+    fun `round trip preserves all fields`() {
+        assertEquals(fullPoint, CellularDataPoint.fromCsvRow(fullPoint.toCsvRow()))
+    }
+
+    @Test
+    fun `round trip preserves nulls`() {
+        val sparse = CellularDataPoint(timestamp = "2026-06-11T00:00:00", status = "No Service")
+        assertEquals(sparse, CellularDataPoint.fromCsvRow(sparse.toCsvRow()))
+    }
+
+    @Test
+    fun `carrier name containing comma does not shift columns`() {
+        val point = fullPoint.copy(carrierName = "Foo, Bar Mobile")
+        val parsed = CellularDataPoint.fromCsvRow(point.toCsvRow())
+        assertEquals(point, parsed)
+    }
+
+    @Test
+    fun `carrier name containing quotes round trips`() {
+        val point = fullPoint.copy(carrierName = "He said \"LTE\"")
+        assertEquals(point, CellularDataPoint.fromCsvRow(point.toCsvRow()))
+    }
+
+    @Test
+    fun `row written by previous unescaped format still parses`() {
+        val legacy = "2026-06-11T12:34:56,35.6,139.7,SORACOM,123,4,5,6,7,8,9,-70,-95,-10,15.0,12,3,Success,42.3,In Service"
+        val parsed = CellularDataPoint.fromCsvRow(legacy)!!
+        assertEquals("SORACOM", parsed.carrierName)
+        assertEquals(-95, parsed.rsrp)
+        assertEquals("In Service", parsed.status)
+    }
+
+    @Test
+    fun `short row returns null`() {
+        assertNull(CellularDataPoint.fromCsvRow("2026-06-11T12:34:56,35.6,139.7"))
+    }
+}

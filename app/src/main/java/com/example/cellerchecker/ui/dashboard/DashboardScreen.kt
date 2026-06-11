@@ -129,7 +129,7 @@ fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?) {
         !isRunning -> Color(0xFFF44336)
         networkStatus == "In Service" -> Color(0xFF4CAF50)
         networkStatus == "Searching..." -> Color(0xFFFF9800)
-        else -> Color(0xFF757575)
+        else -> Color(0xFF757575) 
     }
     
     val statusText = when {
@@ -173,6 +173,28 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // System Info (Carrier moved here)
+        MetricCard(
+            title = "System Info",
+            icon = Icons.Rounded.Info,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        MetricSmallItem(label = "Carrier", value = data?.carrierName ?: "—")
+                        val statusColor = if (data?.status == "In Service") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                        Column {
+                            Text("Status", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(data?.status ?: "Unknown", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = statusColor)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        MetricSmallItem(label = "Latitude", value = data?.latitude?.toString() ?: "—")
+                        MetricSmallItem(label = "Longitude", value = data?.longitude?.toString() ?: "—")
+                    }
+                }
+            }
+        )
+
         // Identifiers
         MetricCard(
             title = "Identifiers",
@@ -212,6 +234,26 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             }
         )
 
+        // Connectivity (Latency)
+        MetricCard(
+            title = "Connectivity",
+            icon = Icons.Rounded.NetworkCheck,
+            content = {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    MetricItem(
+                        label = "Ping Status", 
+                        value = data?.pingStatus ?: "—", 
+                        color = if (data?.pingStatus == "Success") Color(0xFF4CAF50) else Color(0xFFF44336)
+                    )
+                    MetricItem(
+                        label = "RTT", 
+                        value = data?.pingRtt?.let { "$it ms" } ?: "—", 
+                        color = getLatencyColor(data?.pingRtt?.toDoubleOrNull())
+                    )
+                }
+            }
+        )
+
         // Frequency & Bandwidth
         MetricCard(
             title = "Frequency & Bandwidth",
@@ -219,25 +261,7 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             content = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     MetricSmallItem(label = "EARFCN", value = data?.earfcn?.toString() ?: "—")
-                    MetricSmallItem(label = "BW", value = data?.bw?.let { "$it MHz" } ?: "—")
-                }
-            }
-        )
-
-        // Location & Status
-        MetricCard(
-            title = "System Info",
-            icon = Icons.Rounded.Info,
-            content = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val statusColor = if (data?.status == "In Service") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
-                    Text(
-                        text = "Status: ${data?.status ?: "Unknown"}",
-                        fontWeight = FontWeight.Bold,
-                        color = statusColor
-                    )
-                    Text("Lat: ${data?.latitude ?: 0.0}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Lon: ${data?.longitude ?: 0.0}", style = MaterialTheme.typography.bodyMedium)
+                    MetricSmallItem(label = "BW", value = data?.bw?.let { formatBandwidth(it) } ?: "—")
                 }
             }
         )
@@ -337,6 +361,12 @@ fun LogItem(log: CellularDataPoint) {
     }
 }
 
+// CellIdentityLte.getBandwidth() reports kHz
+fun formatBandwidth(khz: Int): String {
+    val mhz = khz / 1000.0
+    return if (mhz % 1.0 == 0.0) "${mhz.toInt()} MHz" else "$mhz MHz"
+}
+
 fun getRsrpColor(rsrp: Int): Color {
     return when {
         rsrp >= -80 && rsrp != -1 -> Color(0xFF4CAF50) // Excellent
@@ -354,5 +384,14 @@ fun getRsrqColor(rsrq: Int): Color {
         rsrq >= -15 && rsrq != -1 -> Color(0xFFFFC107)
         rsrq < -15 && rsrq != -1 -> Color(0xFFF44336)
         else -> Color.Gray
+    }
+}
+
+fun getLatencyColor(rtt: Double?): Color {
+    return when {
+        rtt == null -> Color.Gray
+        rtt < 100 -> Color(0xFF4CAF50)
+        rtt < 300 -> Color(0xFFFFC107)
+        else -> Color(0xFFF44336)
     }
 }

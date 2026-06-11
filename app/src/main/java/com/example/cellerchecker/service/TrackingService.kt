@@ -5,6 +5,7 @@ import android.app.*
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.telephony.*
@@ -16,7 +17,10 @@ import com.example.cellerchecker.data.logging.CSVLogger
 import com.example.cellerchecker.data.model.CellularDataPoint
 import com.example.cellerchecker.data.repository.TrackingRepository
 import com.google.android.gms.location.*
+import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.*
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -24,15 +28,15 @@ class TrackingService : Service() {
 
     private val serviceJob = SupervisorJob()
     private val serviceScope = CoroutineScope(Dispatchers.IO + serviceJob)
-    
+
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var telephonyManager: TelephonyManager
     private lateinit var logger: CSVLogger
 
+    // currentMetrics is mutated from both serviceScope (IO) and telephony callbacks (main thread)
+    private val metricsLock = Any()
     private var currentMetrics = CellularDataPoint(
         timestamp = "",
-        latitude = 0.0,
-        longitude = 0.0,
         status = "Disconnected"
     )
 
@@ -44,9 +48,9 @@ class TrackingService : Service() {
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         logger = CSVLogger(this)
-        
+
         createNotificationChannel()
-        
+
         val notification = createNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
@@ -54,7 +58,7 @@ class TrackingService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        
+
         setupTelephonyCallback()
         startDataCollectionLoop()
         TrackingRepository.setServiceRunning(true)
@@ -63,33 +67,19 @@ class TrackingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_REFRESH) {
             serviceScope.launch {
-                refreshData()
+                collectData(logToCsv = false)
             }
         }
         return super.onStartCommand(intent, flags, startId)
     }
 
-    private suspend fun refreshData() {
-        val location = getLastLocation()
-        // Force manual cell info request
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                telephonyManager.requestCellInfoUpdate(ContextCompat.getMainExecutor(this), object : TelephonyManager.CellInfoCallback() {
-                    override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
-                        updateDetailedMetrics(cellInfo)
-                    }
-                })
-            } else {
-                telephonyManager.allCellInfo?.let { updateDetailedMetrics(it) }
-            }
+    private fun updateMetrics(transform: (CellularDataPoint) -> CellularDataPoint): CellularDataPoint {
+        val updated = synchronized(metricsLock) {
+            currentMetrics = transform(currentMetrics)
+            currentMetrics
         }
-        
-        currentMetrics = currentMetrics.copy(
-            timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
-            latitude = location?.latitude ?: 0.0,
-            longitude = location?.longitude ?: 0.0
-        )
-        TrackingRepository.updateDataPoint(currentMetrics)
+        TrackingRepository.updateDataPoint(updated)
+        return updated
     }
 
     private fun createNotificationChannel() {
@@ -137,13 +127,17 @@ class TrackingService : Service() {
                             ServiceState.STATE_POWER_OFF -> "Power Off"
                             else -> "Unknown"
                         }
-                        
+
                         if (status != "In Service") {
-                            resetCellularMetrics(status)
+                            resetCellularMetrics { status }
                         } else {
-                            currentMetrics = currentMetrics.copy(status = status)
+                            updateMetrics {
+                                it.copy(
+                                    status = status,
+                                    carrierName = telephonyManager.networkOperatorName
+                                )
+                            }
                         }
-                        TrackingRepository.updateDataPoint(currentMetrics)
                     }
                 }
             )
@@ -161,122 +155,184 @@ class TrackingService : Service() {
                             else -> "Unknown"
                         }
                     } ?: "Unknown"
-                    
+
                     if (status != "In Service") {
-                        resetCellularMetrics(status)
+                        resetCellularMetrics { status }
                     } else {
-                        currentMetrics = currentMetrics.copy(status = status)
+                        updateMetrics {
+                            it.copy(
+                                status = status,
+                                carrierName = telephonyManager.networkOperatorName
+                            )
+                        }
                     }
-                    TrackingRepository.updateDataPoint(currentMetrics)
                 }
             }, PhoneStateListener.LISTEN_CELL_INFO or PhoneStateListener.LISTEN_SERVICE_STATE)
         }
     }
 
-    private fun resetCellularMetrics(status: String) {
-        currentMetrics = currentMetrics.copy(
-            ci = null,
-            enb = null,
-            cid = null,
-            pci = null,
-            tac = null,
-            earfcn = null,
-            bw = null,
-            rsrp = null,
-            rsrq = null,
-            rssi = null,
-            snr = null,
-            cqi = null,
-            ta = null,
-            status = status
-        )
+    private fun resetCellularMetrics(newStatus: (currentStatus: String) -> String) {
+        updateMetrics {
+            it.copy(
+                carrierName = null,
+                ci = null,
+                enb = null,
+                cid = null,
+                pci = null,
+                tac = null,
+                earfcn = null,
+                bw = null,
+                rsrp = null,
+                rsrq = null,
+                rssi = null,
+                snr = null,
+                cqi = null,
+                ta = null,
+                status = newStatus(it.status)
+            )
+        }
     }
 
     private fun updateDetailedMetrics(cellInfoList: List<CellInfo>) {
-        var registeredCellFound = false
-        for (info in cellInfoList) {
-            if (info is CellInfoLte && info.isRegistered) {
-                registeredCellFound = true
-                val identity = info.cellIdentity
-                val signal = info.cellSignalStrength
-                
-                val ci = if (identity.ci != Int.MAX_VALUE && identity.ci != 0) identity.ci else null
-                val pci = if (identity.pci != Int.MAX_VALUE) identity.pci else null
-                val tac = if (identity.tac != Int.MAX_VALUE) identity.tac else null
-                val earfcn = if (identity.earfcn != Int.MAX_VALUE) identity.earfcn else null
-                val bw = if (identity.bandwidth != Int.MAX_VALUE) identity.bandwidth else null
-                
-                val enb = ci?.let { it / 256 }
-                val cid = ci?.let { it % 256 }
-
-                val rsrp = if (signal.rsrp != Int.MAX_VALUE) signal.rsrp else null
-                val rsrq = if (signal.rsrq != Int.MAX_VALUE) signal.rsrq else null
-                val rssi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && signal.rssi != Int.MAX_VALUE) signal.rssi else null
-                val snr = if (signal.rssnr != Int.MAX_VALUE) signal.rssnr.toDouble() / 10.0 else null
-                val cqi = if (signal.cqi != Int.MAX_VALUE) signal.cqi else null
-                val ta = if (signal.timingAdvance != Int.MAX_VALUE) signal.timingAdvance else null
-
-                currentMetrics = currentMetrics.copy(
-                    ci = ci,
-                    enb = enb,
-                    cid = cid,
-                    pci = pci,
-                    tac = tac,
-                    earfcn = earfcn,
-                    bw = bw,
-                    rsrp = rsrp,
-                    rsrq = rsrq,
-                    rssi = rssi,
-                    snr = snr,
-                    cqi = cqi,
-                    ta = ta,
-                    status = "In Service"
-                )
-                
-                // Real-time update for UI
-                TrackingRepository.updateDataPoint(currentMetrics)
-                break
-            }
+        val registered = cellInfoList.filterIsInstance<CellInfoLte>().firstOrNull { it.isRegistered }
+        if (registered == null) {
+            resetCellularMetrics { current -> if (current == "In Service") "Searching..." else current }
+            return
         }
-        
-        if (!registeredCellFound) {
-             val newStatus = if (currentMetrics.status == "In Service") "Searching..." else currentMetrics.status
-             resetCellularMetrics(newStatus)
-             TrackingRepository.updateDataPoint(currentMetrics)
+
+        val identity = registered.cellIdentity
+        val signal = registered.cellSignalStrength
+
+        val ci = if (identity.ci != Int.MAX_VALUE && identity.ci != 0) identity.ci else null
+        val pci = if (identity.pci != Int.MAX_VALUE) identity.pci else null
+        val tac = if (identity.tac != Int.MAX_VALUE) identity.tac else null
+        val earfcn = if (identity.earfcn != Int.MAX_VALUE) identity.earfcn else null
+        val bw = if (identity.bandwidth != Int.MAX_VALUE) identity.bandwidth else null
+
+        val enb = ci?.let { it / 256 }
+        val cid = ci?.let { it % 256 }
+
+        val rsrp = if (signal.rsrp != Int.MAX_VALUE) signal.rsrp else null
+        val rsrq = if (signal.rsrq != Int.MAX_VALUE) signal.rsrq else null
+        val rssi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && signal.rssi != Int.MAX_VALUE) signal.rssi else null
+        // getRssnr() returns dB on API 29+ (tenth-dB only before Q, which minSdk excludes)
+        val snr = if (signal.rssnr != Int.MAX_VALUE) signal.rssnr.toDouble() else null
+        val cqi = if (signal.cqi != Int.MAX_VALUE) signal.cqi else null
+        val ta = if (signal.timingAdvance != Int.MAX_VALUE) signal.timingAdvance else null
+
+        updateMetrics {
+            it.copy(
+                carrierName = telephonyManager.networkOperatorName,
+                ci = ci,
+                enb = enb,
+                cid = cid,
+                pci = pci,
+                tac = tac,
+                earfcn = earfcn,
+                bw = bw,
+                rsrp = rsrp,
+                rsrq = rsrq,
+                rssi = rssi,
+                snr = snr,
+                cqi = cqi,
+                ta = ta,
+                status = "In Service"
+            )
         }
     }
 
     private fun startDataCollectionLoop() {
         serviceScope.launch {
             while (isActive) {
-                collectAndLogData()
+                collectData(logToCsv = true)
                 delay(30000)
             }
         }
     }
 
-    private suspend fun getLastLocation(): android.location.Location? {
+    private suspend fun refreshCellInfo() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+        suspendCancellableCoroutine { continuation ->
+            telephonyManager.requestCellInfoUpdate(
+                ContextCompat.getMainExecutor(this),
+                object : TelephonyManager.CellInfoCallback() {
+                    override fun onCellInfo(cellInfo: MutableList<CellInfo>) {
+                        updateDetailedMetrics(cellInfo)
+                        if (continuation.isActive) continuation.resume(Unit) {}
+                    }
+
+                    override fun onError(errorCode: Int, detail: Throwable?) {
+                        if (continuation.isActive) continuation.resume(Unit) {}
+                    }
+                }
+            )
+        }
+    }
+
+    private suspend fun getCurrentLocation(): Location? {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             return null
         }
+        val current = suspendCancellableCoroutine<Location?> { continuation ->
+            val cancellationTokenSource = CancellationTokenSource()
+            fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cancellationTokenSource.token)
+                .addOnSuccessListener { loc -> continuation.resume(loc) {} }
+                .addOnFailureListener { continuation.resume(null) {} }
+            continuation.invokeOnCancellation { cancellationTokenSource.cancel() }
+        }
+        if (current != null) return current
+        // Fresh fix unavailable (e.g. indoors) — fall back to the last known location
         return suspendCancellableCoroutine { continuation ->
-            fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
-                continuation.resume(loc) {}
-            }.addOnFailureListener {
-                continuation.resume(null) {}
+            fusedLocationClient.lastLocation
+                .addOnSuccessListener { loc -> continuation.resume(loc) {} }
+                .addOnFailureListener { continuation.resume(null) {} }
+        }
+    }
+
+    private suspend fun measureLatency(): Pair<String, String> {
+        return withContext(Dispatchers.IO) {
+            try {
+                val process = Runtime.getRuntime().exec("ping -c 1 -W 2 8.8.8.8")
+                val reader = BufferedReader(InputStreamReader(process.inputStream))
+                var line: String?
+                var rtt = ""
+                while (reader.readLine().also { line = it } != null) {
+                    if (line!!.contains("time=")) {
+                        rtt = line!!.substringAfter("time=").substringBefore(" ms")
+                    }
+                }
+                val exitCode = process.waitFor()
+                if (exitCode == 0 && rtt.isNotEmpty()) {
+                    "Success" to rtt
+                } else {
+                    "Failure" to "—"
+                }
+            } catch (e: Exception) {
+                "Error" to "—"
             }
         }
     }
 
-    private suspend fun collectAndLogData() {
-        val location = getLastLocation()
-        currentMetrics = currentMetrics.copy(
-            timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
-            latitude = location?.latitude ?: 0.0,
-            longitude = location?.longitude ?: 0.0
-        )
-        logger.logDataPoint(currentMetrics)
-        TrackingRepository.updateDataPoint(currentMetrics)
+    private suspend fun collectData(logToCsv: Boolean) {
+        val location = getCurrentLocation()
+        val pingResult = measureLatency()
+        withTimeoutOrNull(CELL_INFO_TIMEOUT_MS) { refreshCellInfo() }
+
+        val updated = updateMetrics {
+            it.copy(
+                timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
+                latitude = location?.latitude,
+                longitude = location?.longitude,
+                carrierName = telephonyManager.networkOperatorName,
+                pingStatus = pingResult.first,
+                pingRtt = pingResult.second
+            )
+        }
+        if (logToCsv) {
+            logger.logDataPoint(updated)
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -289,5 +345,6 @@ class TrackingService : Service() {
 
     companion object {
         const val ACTION_REFRESH = "com.example.cellerchecker.ACTION_REFRESH"
+        private const val CELL_INFO_TIMEOUT_MS = 5_000L
     }
 }
