@@ -19,6 +19,7 @@ import java.io.File
 class DashboardViewModel : ViewModel() {
 
     val currentDataPoint = TrackingRepository.currentDataPoint
+    val neighborCells = TrackingRepository.neighborCells
     val isServiceRunning = TrackingRepository.isServiceRunning
 
     private val _recentLogs = MutableStateFlow<List<CellularDataPoint>>(emptyList())
@@ -71,19 +72,25 @@ class DashboardViewModel : ViewModel() {
     }
 
     fun exportLogs(context: Context) {
-        val file = CSVLogger(context).getLogFile()
-        if (file.exists()) {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
-            val intent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/csv"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val logger = CSVLogger(context)
+        val files = listOf(logger.getLogFile(), logger.getNeighborLogFile())
+            .filter { it.exists() }
+        if (files.isEmpty()) return
+
+        val uris = ArrayList(
+            files.map { file ->
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
             }
-            context.startActivity(Intent.createChooser(intent, "Export Logs"))
+        )
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "text/csv"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+        context.startActivity(Intent.createChooser(intent, "Export Logs"))
     }
 }

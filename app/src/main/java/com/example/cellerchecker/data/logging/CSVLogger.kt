@@ -2,6 +2,7 @@ package com.example.cellerchecker.data.logging
 
 import android.content.Context
 import com.example.cellerchecker.data.model.CellularDataPoint
+import com.example.cellerchecker.data.model.NeighborCellInfo
 import java.io.File
 import java.io.FileWriter
 import java.io.IOException
@@ -9,6 +10,7 @@ import java.io.IOException
 class CSVLogger(private val context: Context) {
     private val fileName = "cell_logs.csv"
     private val header = "timestamp,latitude,longitude,carrier,ci,enb,cid,tac,pci,bw,earfcn,rssi,rsrp,rsrq,snr,cqi,ta,ping_status,ping_rtt,status"
+    private val neighborFileName = "neighbor_cells.csv"
 
     fun logDataPoint(dataPoint: CellularDataPoint) {
         val file = File(context.getExternalFilesDir(null), fileName)
@@ -26,6 +28,25 @@ class CSVLogger(private val context: Context) {
         }
     }
 
+    fun logNeighborCells(neighbors: List<NeighborCellInfo>) {
+        if (neighbors.isEmpty()) return
+        val file = File(context.getExternalFilesDir(null), neighborFileName)
+        val fileExists = file.exists()
+
+        try {
+            FileWriter(file, true).use { writer ->
+                if (!fileExists) {
+                    writer.append(NeighborCellInfo.CSV_HEADER).append("\n")
+                }
+                neighbors.forEach { neighbor ->
+                    writer.append(neighbor.toCsvRow()).append("\n")
+                }
+            }
+        } catch (e: IOException) {
+            e.printStackTrace()
+        }
+    }
+
     fun clearLogs() {
         val file = File(context.getExternalFilesDir(null), fileName)
         try {
@@ -36,9 +57,18 @@ class CSVLogger(private val context: Context) {
         } catch (e: IOException) {
             e.printStackTrace()
         }
+        // The neighbor log is recreated (with header) on the next write
+        val neighborFile = File(context.getExternalFilesDir(null), neighborFileName)
+        if (neighborFile.exists()) {
+            neighborFile.delete()
+        }
     }
 
     fun getLogFile(): File {
         return File(context.getExternalFilesDir(null), fileName)
+    }
+
+    fun getNeighborLogFile(): File {
+        return File(context.getExternalFilesDir(null), neighborFileName)
     }
 }
