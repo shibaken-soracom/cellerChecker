@@ -20,7 +20,8 @@ data class CellularDataPoint(
     val ta: Int? = null,
     val pingStatus: String? = null,
     val pingRtt: String? = null,
-    val status: String
+    val status: String,
+    val trigger: String? = null
 ) {
     fun toCsvRow(): String {
         return listOf(
@@ -43,16 +44,23 @@ data class CellularDataPoint(
             ta ?: "",
             pingStatus ?: "",
             pingRtt ?: "",
-            status
+            status,
+            trigger ?: ""
         ).joinToString(",") { escapeCsvField(it.toString()) }
     }
 
     companion object {
-        const val COLUMN_COUNT = 20
+        const val COLUMN_COUNT = 21
+        const val LEGACY_COLUMN_COUNT = 20
+
+        const val TRIGGER_PERIODIC = "periodic"
+        const val TRIGGER_CELL_CHANGE = "cell_change"
+        const val TRIGGER_SERVICE_CHANGE = "service_change"
 
         fun fromCsvRow(line: String): CellularDataPoint? {
             val parts = splitCsvLine(line)
-            if (parts.size < COLUMN_COUNT) return null
+            // Rows written before the trigger column was added have 20 columns
+            if (parts.size < LEGACY_COLUMN_COUNT) return null
             return CellularDataPoint(
                 timestamp = parts[0],
                 latitude = parts[1].toDoubleOrNull(),
@@ -73,7 +81,8 @@ data class CellularDataPoint(
                 ta = parts[16].toIntOrNull(),
                 pingStatus = parts[17].ifEmpty { null },
                 pingRtt = parts[18].ifEmpty { null },
-                status = parts[19]
+                status = parts[19],
+                trigger = parts.getOrNull(20)?.ifEmpty { null }
             )
         }
 

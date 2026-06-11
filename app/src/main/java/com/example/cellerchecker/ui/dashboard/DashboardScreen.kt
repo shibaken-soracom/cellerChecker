@@ -422,7 +422,13 @@ fun LogItem(log: CellularDataPoint) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(log.timestamp.substringAfter("T").substringBefore("."), style = MaterialTheme.typography.labelSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(log.timestamp.substringAfter("T").substringBefore("."), style = MaterialTheme.typography.labelSmall)
+                    when (log.trigger) {
+                        CellularDataPoint.TRIGGER_CELL_CHANGE -> TriggerBadge("HO", Color(0xFFFF9800))
+                        CellularDataPoint.TRIGGER_SERVICE_CHANGE -> TriggerBadge("SVC", Color(0xFF2196F3))
+                    }
+                }
                 Text("RSRP: ${log.rsrp ?: "—"}", color = getRsrpColor(log.rsrp ?: -1), fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(4.dp))
@@ -434,6 +440,23 @@ fun LogItem(log: CellularDataPoint) {
                 Text(log.status, style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+@Composable
+fun TriggerBadge(text: String, color: Color) {
+    Surface(
+        color = color,
+        contentColor = Color.White,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.padding(start = 6.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
 

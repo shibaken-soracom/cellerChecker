@@ -27,7 +27,8 @@ class CellularDataPointTest {
         ta = 3,
         pingStatus = "Success",
         pingRtt = "42.3",
-        status = "In Service"
+        status = "In Service",
+        trigger = CellularDataPoint.TRIGGER_PERIODIC
     )
 
     @Test
@@ -61,6 +62,33 @@ class CellularDataPointTest {
         assertEquals("SORACOM", parsed.carrierName)
         assertEquals(-95, parsed.rsrp)
         assertEquals("In Service", parsed.status)
+    }
+
+    @Test
+    fun `legacy 20-column row parses with null trigger`() {
+        val legacy = "2026-06-11T12:34:56,35.6,139.7,SORACOM,123,4,5,6,7,8,9,-70,-95,-10,15.0,12,3,Success,42.3,In Service"
+        val parsed = CellularDataPoint.fromCsvRow(legacy)!!
+        assertNull(parsed.trigger)
+    }
+
+    @Test
+    fun `trigger round trips for each event type`() {
+        listOf(
+            CellularDataPoint.TRIGGER_PERIODIC,
+            CellularDataPoint.TRIGGER_CELL_CHANGE,
+            CellularDataPoint.TRIGGER_SERVICE_CHANGE
+        ).forEach { trigger ->
+            val point = fullPoint.copy(trigger = trigger)
+            assertEquals(point, CellularDataPoint.fromCsvRow(point.toCsvRow()))
+        }
+    }
+
+    @Test
+    fun `null trigger round trips as null`() {
+        val point = fullPoint.copy(trigger = null)
+        val parsed = CellularDataPoint.fromCsvRow(point.toCsvRow())!!
+        assertNull(parsed.trigger)
+        assertEquals(point, parsed)
     }
 
     @Test
