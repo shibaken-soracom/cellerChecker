@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.telephony.*
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -39,6 +40,10 @@ class TrackingService : Service() {
         timestamp = "",
         status = "Disconnected"
     )
+
+    // Event-log debounce state, guarded by metricsLock (detection runs inside the synchronized block)
+    private var lastCellChangeLogMs = Long.MIN_VALUE / 2
+    private var lastServiceChangeLogMs = Long.MIN_VALUE / 2
 
     private val NOTIFICATION_ID = 1
     private val CHANNEL_ID = "tracking_channel"
@@ -74,12 +79,51 @@ class TrackingService : Service() {
     }
 
     private fun updateMetrics(transform: (CellularDataPoint) -> CellularDataPoint): CellularDataPoint {
+        var eventTrigger: String? = null
         val updated = synchronized(metricsLock) {
-            currentMetrics = transform(currentMetrics)
+            val previous = currentMetrics
+            currentMetrics = transform(previous)
+            eventTrigger = detectEventTrigger(previous, currentMetrics)
             currentMetrics
         }
         TrackingRepository.updateDataPoint(updated)
+        // CSV I/O must not run on the caller's thread (telephony callbacks fire on main)
+        eventTrigger?.let { trigger ->
+            val eventRow = updated.copy(
+                timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
+                trigger = trigger
+            )
+            serviceScope.launch { logger.logDataPoint(eventRow) }
+        }
         return updated
+    }
+
+    /**
+     * Detects loggable events by comparing the previous and updated metrics.
+     * Must be called while holding [metricsLock]. Returns the trigger to log, or null.
+     *
+     * - status string change -> service_change (covers attach/detach, including ci value -> null)
+     * - registered ci change between two non-null values -> cell_change (handover);
+     *   null -> value is the initial attach at service start and is intentionally excluded
+     *
+     * Each trigger type is debounced to at most one event per [EVENT_DEBOUNCE_MS].
+     */
+    private fun detectEventTrigger(previous: CellularDataPoint, updated: CellularDataPoint): String? {
+        val now = SystemClock.elapsedRealtime()
+        if (previous.status != updated.status) {
+            if (now - lastServiceChangeLogMs >= EVENT_DEBOUNCE_MS) {
+                lastServiceChangeLogMs = now
+                return CellularDataPoint.TRIGGER_SERVICE_CHANGE
+            }
+            return null
+        }
+        if (previous.ci != null && updated.ci != null && previous.ci != updated.ci) {
+            if (now - lastCellChangeLogMs >= EVENT_DEBOUNCE_MS) {
+                lastCellChangeLogMs = now
+                return CellularDataPoint.TRIGGER_CELL_CHANGE
+            }
+        }
+        return null
     }
 
     private fun createNotificationChannel() {
@@ -331,7 +375,9 @@ class TrackingService : Service() {
             )
         }
         if (logToCsv) {
-            logger.logDataPoint(updated)
+            // Tag the CSV row only — currentMetrics keeps trigger == null so that
+            // event detection in updateMetrics never compares against a stale trigger
+            logger.logDataPoint(updated.copy(trigger = CellularDataPoint.TRIGGER_PERIODIC))
         }
     }
 
@@ -346,5 +392,6 @@ class TrackingService : Service() {
     companion object {
         const val ACTION_REFRESH = "com.example.cellerchecker.ACTION_REFRESH"
         private const val CELL_INFO_TIMEOUT_MS = 5_000L
+        private const val EVENT_DEBOUNCE_MS = 3_000L
     }
 }
