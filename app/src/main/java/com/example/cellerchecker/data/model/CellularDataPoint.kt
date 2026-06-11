@@ -20,7 +20,11 @@ data class CellularDataPoint(
     val ta: Int? = null,
     val pingStatus: String? = null,
     val pingRtt: String? = null,
-    val status: String
+    val status: String,
+    // 5G NR additions (appended to the end of the CSV row for backward compatibility)
+    val networkType: String? = null,
+    val nci: Long? = null,
+    val gnb: Long? = null
 ) {
     fun toCsvRow(): String {
         return listOf(
@@ -43,16 +47,26 @@ data class CellularDataPoint(
             ta ?: "",
             pingStatus ?: "",
             pingRtt ?: "",
-            status
+            status,
+            networkType ?: "",
+            nci ?: "",
+            gnb ?: ""
         ).joinToString(",") { escapeCsvField(it.toString()) }
     }
 
     companion object {
-        const val COLUMN_COUNT = 20
+        const val COLUMN_COUNT = 23
+
+        // Rows written before the 5G NR columns (network_type, nci, gnb) were added
+        const val LEGACY_COLUMN_COUNT = 20
+
+        const val NETWORK_TYPE_LTE = "LTE"
+        const val NETWORK_TYPE_NR_NSA = "NR-NSA"
+        const val NETWORK_TYPE_NR_SA = "NR-SA"
 
         fun fromCsvRow(line: String): CellularDataPoint? {
             val parts = splitCsvLine(line)
-            if (parts.size < COLUMN_COUNT) return null
+            if (parts.size < LEGACY_COLUMN_COUNT) return null
             return CellularDataPoint(
                 timestamp = parts[0],
                 latitude = parts[1].toDoubleOrNull(),
@@ -73,7 +87,11 @@ data class CellularDataPoint(
                 ta = parts[16].toIntOrNull(),
                 pingStatus = parts[17].ifEmpty { null },
                 pingRtt = parts[18].ifEmpty { null },
-                status = parts[19]
+                status = parts[19],
+                // Columns 21-23 are absent in legacy rows — fall back to null
+                networkType = parts.getOrNull(20)?.ifEmpty { null },
+                nci = parts.getOrNull(21)?.toLongOrNull(),
+                gnb = parts.getOrNull(22)?.toLongOrNull()
             )
         }
 

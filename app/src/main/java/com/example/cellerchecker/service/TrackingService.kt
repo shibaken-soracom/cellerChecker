@@ -9,6 +9,7 @@ import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.telephony.*
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.cellerchecker.MainActivity
@@ -39,6 +40,11 @@ class TrackingService : Service() {
         timestamp = "",
         status = "Disconnected"
     )
+
+    // True while the device is anchored on LTE with an NR secondary cell (5G NSA / EN-DC).
+    // Written from telephony callbacks (main thread), read from serviceScope (IO).
+    @Volatile
+    private var nrNsaConnected = false
 
     private val NOTIFICATION_ID = 1
     private val CHANNEL_ID = "tracking_channel"
@@ -114,9 +120,21 @@ class TrackingService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             telephonyManager.registerTelephonyCallback(
                 executor,
-                object : TelephonyCallback(), TelephonyCallback.CellInfoListener, TelephonyCallback.ServiceStateListener {
+                object : TelephonyCallback(),
+                    TelephonyCallback.CellInfoListener,
+                    TelephonyCallback.ServiceStateListener,
+                    TelephonyCallback.DisplayInfoListener {
                     override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>) {
                         updateDetailedMetrics(cellInfo)
+                    }
+
+                    override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+                        val nsa = when (telephonyDisplayInfo.overrideNetworkType) {
+                            TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA,
+                            TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED -> true
+                            else -> false
+                        }
+                        onNrNsaStateChanged(nsa)
                     }
 
                     override fun onServiceStateChanged(serviceState: ServiceState) {
@@ -142,12 +160,31 @@ class TrackingService : Service() {
                 }
             )
         } else {
-            telephonyManager.listen(object : PhoneStateListener() {
+            val listener = object : PhoneStateListener() {
                 override fun onCellInfoChanged(cellInfo: MutableList<CellInfo>?) {
                     cellInfo?.let { updateDetailedMetrics(it) }
                 }
 
+                // API 30 NSA detection (requires READ_PHONE_STATE, which onboarding grants)
+                @RequiresApi(Build.VERSION_CODES.R)
+                override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+                    @Suppress("DEPRECATION")
+                    val nsa = when (telephonyDisplayInfo.overrideNetworkType) {
+                        TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA,
+                        TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA_MMWAVE -> true
+                        else -> false
+                    }
+                    onNrNsaStateChanged(nsa)
+                }
+
                 override fun onServiceStateChanged(serviceState: ServiceState?) {
+                    // API 29 NSA detection (best effort): nrState is not exposed through any
+                    // public API on Q, so parse ServiceState#toString(). If the token is
+                    // missing the connection is simply treated as plain LTE.
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && serviceState != null) {
+                        onNrNsaStateChanged(serviceState.toString().contains("nrState=CONNECTED"))
+                    }
+
                     val status = serviceState?.let {
                         when (it.state) {
                             ServiceState.STATE_IN_SERVICE -> "In Service"
@@ -167,7 +204,30 @@ class TrackingService : Service() {
                         }
                     }
                 }
-            }, PhoneStateListener.LISTEN_CELL_INFO or PhoneStateListener.LISTEN_SERVICE_STATE)
+            }
+            var events = PhoneStateListener.LISTEN_CELL_INFO or PhoneStateListener.LISTEN_SERVICE_STATE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                events = events or PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED
+            }
+            telephonyManager.listen(listener, events)
+        }
+    }
+
+    private fun onNrNsaStateChanged(nsa: Boolean) {
+        if (nrNsaConnected == nsa) return
+        nrNsaConnected = nsa
+        // Re-derive the network type immediately if we are currently camped on LTE/NSA;
+        // an NR-SA registration is unaffected by the display-info override.
+        updateMetrics {
+            when (it.networkType) {
+                CellularDataPoint.NETWORK_TYPE_LTE,
+                CellularDataPoint.NETWORK_TYPE_NR_NSA ->
+                    it.copy(
+                        networkType = if (nsa) CellularDataPoint.NETWORK_TYPE_NR_NSA
+                        else CellularDataPoint.NETWORK_TYPE_LTE
+                    )
+                else -> it
+            }
         }
     }
 
@@ -188,12 +248,22 @@ class TrackingService : Service() {
                 snr = null,
                 cqi = null,
                 ta = null,
+                networkType = null,
+                nci = null,
+                gnb = null,
                 status = newStatus(it.status)
             )
         }
     }
 
     private fun updateDetailedMetrics(cellInfoList: List<CellInfo>) {
+        // Prefer a registered NR cell (5G SA); otherwise fall back to LTE (incl. 5G NSA anchor).
+        val registeredNr = cellInfoList.filterIsInstance<CellInfoNr>().firstOrNull { it.isRegistered }
+        if (registeredNr != null) {
+            updateNrMetrics(registeredNr)
+            return
+        }
+
         val registered = cellInfoList.filterIsInstance<CellInfoLte>().firstOrNull { it.isRegistered }
         if (registered == null) {
             resetCellularMetrics { current -> if (current == "In Service") "Searching..." else current }
@@ -236,6 +306,56 @@ class TrackingService : Service() {
                 snr = snr,
                 cqi = cqi,
                 ta = ta,
+                networkType = if (nrNsaConnected) CellularDataPoint.NETWORK_TYPE_NR_NSA
+                else CellularDataPoint.NETWORK_TYPE_LTE,
+                nci = null,
+                gnb = null,
+                status = "In Service"
+            )
+        }
+    }
+
+    private fun updateNrMetrics(registered: CellInfoNr) {
+        val identity = registered.cellIdentity as CellIdentityNr
+        val signal = registered.cellSignalStrength as CellSignalStrengthNr
+
+        val nci = if (identity.nci != CellInfo.UNAVAILABLE_LONG && identity.nci != 0L) identity.nci else null
+        // gNB ID decomposition: per 3GPP TS 38.413 the gNB ID occupies a *variable* 22-32 bits
+        // of the 36-bit NCI and its actual length cannot be obtained from the device. We assume
+        // the common 24-bit gNB ID / 12-bit cell ID split, so gnb may be wrong on networks
+        // using a different split.
+        val gnb = nci?.let { it shr 12 }
+        val pci = if (identity.pci != CellInfo.UNAVAILABLE) identity.pci else null
+        val tac = if (identity.tac != CellInfo.UNAVAILABLE) identity.tac else null
+        // NRARFCN is stored in the existing earfcn field/column
+        val nrarfcn = if (identity.nrarfcn != CellInfo.UNAVAILABLE) identity.nrarfcn else null
+
+        val ssRsrp = if (signal.ssRsrp != CellInfo.UNAVAILABLE) signal.ssRsrp else null
+        val ssRsrq = if (signal.ssRsrq != CellInfo.UNAVAILABLE) signal.ssRsrq else null
+        val ssSinr = if (signal.ssSinr != CellInfo.UNAVAILABLE) signal.ssSinr.toDouble() else null
+
+        updateMetrics {
+            it.copy(
+                carrierName = telephonyManager.networkOperatorName,
+                ci = null,
+                enb = null,
+                cid = null,
+                pci = pci,
+                tac = tac,
+                earfcn = nrarfcn,
+                bw = null,   // CellIdentityNr does not expose a bandwidth getter
+                rsrp = ssRsrp, // SS-RSRP
+                rsrq = ssRsrq, // SS-RSRQ
+                rssi = null,
+                snr = ssSinr,  // SS-SINR
+                cqi = null,
+                ta = null,
+                // A registered NR cell normally means standalone 5G; some devices also report
+                // the NSA secondary cell as registered, so trust the display-info override.
+                networkType = if (nrNsaConnected) CellularDataPoint.NETWORK_TYPE_NR_NSA
+                else CellularDataPoint.NETWORK_TYPE_NR_SA,
+                nci = nci,
+                gnb = gnb,
                 status = "In Service"
             )
         }
