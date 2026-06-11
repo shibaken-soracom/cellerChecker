@@ -28,6 +28,7 @@ enum class ExportFormat(val label: String, val mimeType: String) {
 class DashboardViewModel : ViewModel() {
 
     val currentDataPoint = TrackingRepository.currentDataPoint
+    val neighborCells = TrackingRepository.neighborCells
     val isServiceRunning = TrackingRepository.isServiceRunning
 
     private val _recentLogs = MutableStateFlow<List<CellularDataPoint>>(emptyList())
@@ -73,31 +74,49 @@ class DashboardViewModel : ViewModel() {
 
     fun exportLogs(context: Context, format: ExportFormat = ExportFormat.CSV) {
         viewModelScope.launch(Dispatchers.IO) {
-            val csvFile = CSVLogger(context).getLogFile()
+            val logger = CSVLogger(context)
+            val csvFile = logger.getLogFile()
             if (!csvFile.exists()) return@launch
-            val file = when (format) {
-                ExportFormat.CSV -> csvFile
-                ExportFormat.GEOJSON -> File(context.getExternalFilesDir(null), "cell_logs.geojson")
-                    .apply { writeText(GeoJsonExporter.export(readLoggedPoints(context))) }
-                ExportFormat.KML -> File(context.getExternalFilesDir(null), "cell_logs.kml")
-                    .apply { writeText(KmlExporter.export(readLoggedPoints(context))) }
+            val files = when (format) {
+                ExportFormat.CSV ->
+                    listOf(csvFile, logger.getNeighborLogFile()).filter { it.exists() }
+                ExportFormat.GEOJSON -> listOf(
+                    File(context.getExternalFilesDir(null), "cell_logs.geojson")
+                        .apply { writeText(GeoJsonExporter.export(readLoggedPoints(context))) }
+                )
+                ExportFormat.KML -> listOf(
+                    File(context.getExternalFilesDir(null), "cell_logs.kml")
+                        .apply { writeText(KmlExporter.export(readLoggedPoints(context))) }
+                )
             }
             withContext(Dispatchers.Main) {
-                shareFile(context, file, format.mimeType)
+                shareFiles(context, files, format.mimeType)
             }
         }
     }
 
-    private fun shareFile(context: Context, file: File, mimeType: String) {
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
+    private fun shareFiles(context: Context, files: List<File>, mimeType: String) {
+        val uris = ArrayList(
+            files.map { file ->
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    file
+                )
+            }
         )
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val intent = if (uris.size > 1) {
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mimeType
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uris.first())
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
         }
         context.startActivity(Intent.createChooser(intent, "Export Logs"))
     }

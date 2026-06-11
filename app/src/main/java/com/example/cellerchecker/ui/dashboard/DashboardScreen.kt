@@ -19,7 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cellerchecker.data.model.CellularDataPoint
+import com.example.cellerchecker.data.model.NeighborCellInfo
 import com.example.cellerchecker.ui.map.MapScreen
+import com.example.cellerchecker.util.EarfcnBandTable
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -28,6 +30,7 @@ fun DashboardScreen(
 ) {
     val context = LocalContext.current
     val currentData by viewModel.currentDataPoint.collectAsStateWithLifecycle()
+    val neighborCells by viewModel.neighborCells.collectAsStateWithLifecycle()
     val isRunning by viewModel.isServiceRunning.collectAsStateWithLifecycle()
     val recentLogs by viewModel.recentLogs.collectAsStateWithLifecycle()
     val mapLogs by viewModel.mapLogs.collectAsStateWithLifecycle()
@@ -143,7 +146,7 @@ fun DashboardScreen(
             ServiceStatusBanner(isRunning, currentData?.status)
 
             when (selectedTab) {
-                0 -> RealTimeMonitor(currentData)
+                0 -> RealTimeMonitor(currentData, neighborCells)
                 1 -> RecentLogsView(recentLogs)
                 else -> MapScreen(mapLogs)
             }
@@ -193,7 +196,7 @@ fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?) {
 }
 
 @Composable
-fun RealTimeMonitor(data: CellularDataPoint?) {
+fun RealTimeMonitor(data: CellularDataPoint?, neighbors: List<NeighborCellInfo> = emptyList()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -288,12 +291,57 @@ fun RealTimeMonitor(data: CellularDataPoint?) {
             icon = Icons.Rounded.WifiTethering,
             content = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    MetricSmallItem(label = "EARFCN", value = data?.earfcn?.toString() ?: "—")
+                    MetricSmallItem(label = "EARFCN", value = data?.earfcn?.let { formatEarfcnWithBand(it) } ?: "—")
                     MetricSmallItem(label = "BW", value = data?.bw?.let { formatBandwidth(it) } ?: "—")
                 }
             }
         )
-        
+
+        // Neighbor Cells
+        MetricCard(
+            title = "Neighbor Cells",
+            icon = Icons.Rounded.CellTower,
+            content = {
+                if (neighbors.isEmpty()) {
+                    Text(
+                        "None detected",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text("PCI", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                            Text("EARFCN", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.5f))
+                            Text("RSRP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        }
+                        neighbors.forEach { neighbor ->
+                            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    neighbor.pci?.toString() ?: "—",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    neighbor.earfcn?.let { formatEarfcnWithBand(it) } ?: "—",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1.5f)
+                                )
+                                Text(
+                                    neighbor.rsrp?.let { "$it dBm" } ?: "—",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = getRsrpColor(neighbor.rsrp ?: -1),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        )
+
         Text(
             text = "Last Update: ${data?.timestamp?.substringAfter("T")?.substringBefore(".") ?: "N/A"}",
             style = MaterialTheme.typography.labelSmall,
@@ -387,6 +435,12 @@ fun LogItem(log: CellularDataPoint) {
             }
         }
     }
+}
+
+// e.g. 1850 -> "1850 (B3)"; unknown EARFCN -> "1850"
+fun formatEarfcnWithBand(earfcn: Int): String {
+    val band = EarfcnBandTable.earfcnToBand(earfcn)
+    return if (band != null) "$earfcn (B$band)" else earfcn.toString()
 }
 
 // CellIdentityLte.getBandwidth() reports kHz

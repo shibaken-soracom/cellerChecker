@@ -15,7 +15,9 @@ import com.example.cellerchecker.MainActivity
 import com.example.cellerchecker.R
 import com.example.cellerchecker.data.logging.CSVLogger
 import com.example.cellerchecker.data.model.CellularDataPoint
+import com.example.cellerchecker.data.model.NeighborCellInfo
 import com.example.cellerchecker.data.repository.TrackingRepository
+import com.example.cellerchecker.util.EarfcnBandTable
 import com.google.android.gms.location.*
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.*
@@ -39,6 +41,11 @@ class TrackingService : Service() {
         timestamp = "",
         status = "Disconnected"
     )
+
+    // Latest cell info snapshot, written from telephony callbacks (main thread)
+    // and read from the collection loop (IO)
+    private val cellInfoLock = Any()
+    private var latestCellInfoList: List<CellInfo> = emptyList()
 
     private val NOTIFICATION_ID = 1
     private val CHANNEL_ID = "tracking_channel"
@@ -193,7 +200,49 @@ class TrackingService : Service() {
         }
     }
 
+    /**
+     * Extracts non-registered (neighbor) LTE cells from a cell info snapshot.
+     * timestamp/location are taken from the matching main CSV row so the two
+     * log files can be joined offline. No CSV I/O here — safe to call from
+     * the main-thread telephony callbacks.
+     */
+    private fun extractNeighborCells(
+        cellInfoList: List<CellInfo>,
+        timestamp: String,
+        latitude: Double?,
+        longitude: Double?
+    ): List<NeighborCellInfo> {
+        return cellInfoList.filterIsInstance<CellInfoLte>()
+            .filter { !it.isRegistered }
+            .mapNotNull { info ->
+                val identity = info.cellIdentity
+                val signal = info.cellSignalStrength
+                val pci = identity.pci.takeIf { it != Int.MAX_VALUE }
+                val earfcn = identity.earfcn.takeIf { it != Int.MAX_VALUE }
+                // Skip entries with no identifying information at all
+                if (pci == null && earfcn == null) return@mapNotNull null
+                NeighborCellInfo(
+                    timestamp = timestamp,
+                    latitude = latitude,
+                    longitude = longitude,
+                    pci = pci,
+                    earfcn = earfcn,
+                    band = earfcn?.let { EarfcnBandTable.earfcnToBand(it) },
+                    rsrp = signal.rsrp.takeIf { it != Int.MAX_VALUE },
+                    rsrq = signal.rsrq.takeIf { it != Int.MAX_VALUE }
+                )
+            }
+    }
+
     private fun updateDetailedMetrics(cellInfoList: List<CellInfo>) {
+        synchronized(cellInfoLock) {
+            latestCellInfoList = cellInfoList.toList()
+        }
+        // Live UI update only (no timestamp/location yet); CSV rows are built in collectData
+        TrackingRepository.updateNeighborCells(
+            extractNeighborCells(cellInfoList, timestamp = "", latitude = null, longitude = null)
+        )
+
         val registered = cellInfoList.filterIsInstance<CellInfoLte>().firstOrNull { it.isRegistered }
         if (registered == null) {
             resetCellularMetrics { current -> if (current == "In Service") "Searching..." else current }
@@ -332,6 +381,18 @@ class TrackingService : Service() {
         }
         if (logToCsv) {
             logger.logDataPoint(updated)
+
+            // Log neighbor cells observed at this instant, stamped with the same
+            // timestamp/location as the main row for offline correlation.
+            val cellInfoSnapshot = synchronized(cellInfoLock) { latestCellInfoList }
+            val neighbors = extractNeighborCells(
+                cellInfoSnapshot,
+                timestamp = updated.timestamp,
+                latitude = updated.latitude,
+                longitude = updated.longitude
+            )
+            TrackingRepository.updateNeighborCells(neighbors)
+            logger.logNeighborCells(neighbors)
         }
     }
 
