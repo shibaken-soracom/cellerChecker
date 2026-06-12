@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 enum class ExportFormat(val label: String, val mimeType: String) {
     CSV("CSV", "text/csv"),
@@ -77,15 +79,21 @@ class DashboardViewModel : ViewModel() {
             val logger = CSVLogger(context)
             val csvFile = logger.getLogFile()
             if (!csvFile.exists()) return@launch
+            val prefix = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss"))
+            val dir = context.getExternalFilesDir(null)!!
             val files = when (format) {
-                ExportFormat.CSV ->
-                    listOf(csvFile, logger.getNeighborLogFile()).filter { it.exists() }
+                ExportFormat.CSV -> {
+                    val main = csvFile.copyTo(File(dir, "${prefix}_cell_logs.csv"), overwrite = true)
+                    val neighbor = logger.getNeighborLogFile().takeIf { it.exists() }
+                        ?.copyTo(File(dir, "${prefix}_neighbor_cells.csv"), overwrite = true)
+                    listOfNotNull(main, neighbor)
+                }
                 ExportFormat.GEOJSON -> listOf(
-                    File(context.getExternalFilesDir(null), "cell_logs.geojson")
+                    File(dir, "${prefix}_cell_logs.geojson")
                         .apply { writeText(GeoJsonExporter.export(readLoggedPoints(context))) }
                 )
                 ExportFormat.KML -> listOf(
-                    File(context.getExternalFilesDir(null), "cell_logs.kml")
+                    File(dir, "${prefix}_cell_logs.kml")
                         .apply { writeText(KmlExporter.export(readLoggedPoints(context))) }
                 )
             }
