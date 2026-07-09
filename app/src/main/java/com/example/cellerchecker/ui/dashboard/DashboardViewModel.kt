@@ -2,6 +2,7 @@ package com.example.cellerchecker.ui.dashboard
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,6 +11,7 @@ import com.example.cellerchecker.data.export.KmlExporter
 import com.example.cellerchecker.data.logging.CSVLogger
 import com.example.cellerchecker.data.model.CellularDataPoint
 import com.example.cellerchecker.data.repository.TrackingRepository
+import com.example.cellerchecker.data.settings.SettingsRepository
 import com.example.cellerchecker.service.TrackingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +34,8 @@ class DashboardViewModel : ViewModel() {
     val currentDataPoint = TrackingRepository.currentDataPoint
     val neighborCells = TrackingRepository.neighborCells
     val isServiceRunning = TrackingRepository.isServiceRunning
+    val unifiedSendStatus = TrackingRepository.unifiedSendStatus
+    val airState = TrackingRepository.airState
 
     private val _recentLogs = MutableStateFlow<List<CellularDataPoint>>(emptyList())
     val recentLogs: StateFlow<List<CellularDataPoint>> = _recentLogs.asStateFlow()
@@ -54,7 +58,20 @@ class DashboardViewModel : ViewModel() {
         }
     }
 
+    fun startTracking(context: Context) {
+        ContextCompat.startForegroundService(context, Intent(context, TrackingService::class.java))
+    }
+
+    // stopService (not an ACTION_STOP intent) so a stopped service is never
+    // momentarily started just to stop it; onDestroy performs the full teardown.
+    fun stopTracking(context: Context) {
+        context.stopService(Intent(context, TrackingService::class.java))
+    }
+
     fun refreshStatus(context: Context) {
+        // startService on a stopped service would start it — refresh only applies
+        // to a running service.
+        if (!TrackingRepository.isServiceRunning.value) return
         viewModelScope.launch {
             _isRefreshing.value = true
             val intent = Intent(context, TrackingService::class.java).apply {
@@ -64,6 +81,12 @@ class DashboardViewModel : ViewModel() {
             // Small delay to simulate loading/feedback
             kotlinx.coroutines.delay(1000)
             _isRefreshing.value = false
+        }
+    }
+
+    fun setUnifiedEndpointEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            SettingsRepository.setUnifiedEndpointEnabled(context, enabled)
         }
     }
 

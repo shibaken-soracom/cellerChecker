@@ -20,6 +20,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.cellerchecker.data.model.CellularDataPoint
 import com.example.cellerchecker.data.model.NeighborCellInfo
+import com.example.cellerchecker.data.repository.AirNetworkState
+import com.example.cellerchecker.data.repository.UnifiedSendStatus
+import com.example.cellerchecker.data.settings.SettingsRepository
 import com.example.cellerchecker.ui.map.MapScreen
 import com.example.cellerchecker.util.EarfcnBandTable
 
@@ -35,6 +38,14 @@ fun DashboardScreen(
     val recentLogs by viewModel.recentLogs.collectAsStateWithLifecycle()
     val mapLogs by viewModel.mapLogs.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
+    // "Send to SORACOM" row is hidden from the UI for now; the unified-endpoint
+    // sending itself still runs off the persisted DataStore setting in TrackingService.
+    // Uncomment here and the UnifiedEndpointToggleRow call below to restore it.
+    // DataStore is the single source of truth for the toggle (survives recreation)
+    // val unifiedEnabled by remember { SettingsRepository.unifiedEndpointEnabled(context) }
+    //     .collectAsStateWithLifecycle(initialValue = false)
+    // val unifiedSendStatus by viewModel.unifiedSendStatus.collectAsStateWithLifecycle()
+    // val airState by viewModel.airState.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -73,7 +84,7 @@ fun DashboardScreen(
                     if (selectedTab == 0) {
                         IconButton(
                             onClick = { viewModel.refreshStatus(context) },
-                            enabled = !isRefreshing
+                            enabled = !isRefreshing && isRunning
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = "Reload Metrics")
                         }
@@ -143,7 +154,23 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            ServiceStatusBanner(isRunning, currentData?.status)
+            ServiceStatusBanner(
+                isRunning = isRunning,
+                networkStatus = currentData?.status,
+                onToggleService = {
+                    if (isRunning) viewModel.stopTracking(context)
+                    else viewModel.startTracking(context)
+                }
+            )
+
+            // if (selectedTab == 0) {
+            //     UnifiedEndpointToggleRow(
+            //         enabled = unifiedEnabled,
+            //         airState = airState,
+            //         sendStatus = unifiedSendStatus,
+            //         onToggle = { viewModel.setUnifiedEndpointEnabled(context, it) }
+            //     )
+            // }
 
             when (selectedTab) {
                 0 -> RealTimeMonitor(currentData, neighborCells)
@@ -155,7 +182,7 @@ fun DashboardScreen(
 }
 
 @Composable
-fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?) {
+fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?, onToggleService: () -> Unit) {
     val backgroundColor = when {
         !isRunning -> Color(0xFFF44336)
         networkStatus == "In Service" -> Color(0xFF4CAF50)
@@ -175,12 +202,11 @@ fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(8.dp),
-            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (isRunning && networkStatus == "In Service") Icons.Rounded.PlayArrow 
+                imageVector = if (isRunning && networkStatus == "In Service") Icons.Rounded.PlayArrow
                              else if (isRunning) Icons.Rounded.Sync
                              else Icons.Rounded.Stop,
                 contentDescription = null,
@@ -190,6 +216,79 @@ fun ServiceStatusBanner(isRunning: Boolean, networkStatus: String?) {
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(Modifier.weight(1f))
+            TextButton(
+                onClick = onToggleService,
+                colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+            ) {
+                Text(
+                    text = if (isRunning) "STOP" else "START",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+// Currently not called from the UI (row hidden); kept so the "Send to SORACOM"
+// toggle can be restored by re-enabling the commented-out call in DashboardScreen.
+@Composable
+fun UnifiedEndpointToggleRow(
+    enabled: Boolean,
+    airState: AirNetworkState,
+    sendStatus: UnifiedSendStatus?,
+    onToggle: (Boolean) -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CloudUpload,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(
+                    text = "Send to SORACOM",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                val statusText = when {
+                    airState != AirNetworkState.AIR -> {
+                        val reason = when (airState) {
+                            AirNetworkState.NO_CELLULAR -> "No cellular network"
+                            AirNetworkState.CHECKING -> "Checking SORACOM Air…"
+                            else -> "Not on SORACOM Air"
+                        }
+                        val queued = sendStatus?.queuedCount ?: 0
+                        if (enabled && queued > 0) "Paused — $reason · $queued queued" else reason
+                    }
+                    !enabled -> "Unified Endpoint disabled"
+                    sendStatus == null -> "Waiting for first send…"
+                    sendStatus.success && sendStatus.queuedCount == 0 ->
+                        "Last send OK · ${sendStatus.timestamp}"
+                    else ->
+                        "Send failed · ${sendStatus.queuedCount} queued"
+                }
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            // Locked (greyed out) unless the line is confirmed SORACOM Air;
+            // checked still reflects the persisted setting so it resumes on Air
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                enabled = airState == AirNetworkState.AIR
             )
         }
     }

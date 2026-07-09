@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The SORACOM Unified Endpoint and metadata service are plain HTTP, reachable only
+     inside the Air network; allow cleartext for exactly those hosts (hostnames, not
+     IP literals — domain-configs never match raw-IP requests). -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">uni.soracom.io</domain>
+        <domain includeSubdomains="false">metadata.soracom.io</domain>
+    </domain-config>
+</network-security-config>

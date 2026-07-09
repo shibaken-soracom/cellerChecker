@@ -18,11 +18,15 @@ import com.example.cellerchecker.R
 import com.example.cellerchecker.data.logging.CSVLogger
 import com.example.cellerchecker.data.model.CellularDataPoint
 import com.example.cellerchecker.data.model.NeighborCellInfo
+import com.example.cellerchecker.data.network.CellularNetworkMonitor
+import com.example.cellerchecker.data.network.UnifiedEndpointSender
 import com.example.cellerchecker.data.repository.TrackingRepository
+import com.example.cellerchecker.data.settings.SettingsRepository
 import com.example.cellerchecker.util.EarfcnBandTable
 import com.google.android.gms.location.*
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.time.LocalDateTime
@@ -36,6 +40,11 @@ class TrackingService : Service() {
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private lateinit var telephonyManager: TelephonyManager
     private lateinit var logger: CSVLogger
+    private lateinit var cellularMonitor: CellularNetworkMonitor
+    private lateinit var unifiedSender: UnifiedEndpointSender
+
+    // Synchronous gate for the logging hot path, kept in sync with the DataStore setting
+    private val unifiedEndpointEnabled = MutableStateFlow(false)
 
     // currentMetrics is mutated from both serviceScope (IO) and telephony callbacks (main thread)
     private val metricsLock = Any()
@@ -66,6 +75,16 @@ class TrackingService : Service() {
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         logger = CSVLogger(this)
+        // The monitor runs for the whole service lifetime (not just while the toggle
+        // is on) because its Air detection also gates the toggle in the dashboard.
+        cellularMonitor = CellularNetworkMonitor(this)
+        cellularMonitor.start()
+        unifiedSender = UnifiedEndpointSender(cellularMonitor)
+        serviceScope.launch {
+            SettingsRepository.unifiedEndpointEnabled(applicationContext).collect { enabled ->
+                unifiedEndpointEnabled.value = enabled
+            }
+        }
 
         createNotificationChannel()
 
@@ -106,9 +125,21 @@ class TrackingService : Service() {
                 timestamp = LocalDateTime.now().format(DateTimeFormatter.ISO_DATE_TIME),
                 trigger = trigger
             )
-            serviceScope.launch { logger.logDataPoint(eventRow) }
+            serviceScope.launch {
+                logger.logDataPoint(eventRow)
+                maybeSendToUnifiedEndpoint(eventRow)
+            }
         }
         return updated
+    }
+
+    // Mirrors every logged CSV row to the Unified Endpoint when the toggle is on.
+    // Launched separately so a slow send (up to the HTTP timeout per queued row)
+    // never delays the collection loop; the sender's mutex keeps queue order.
+    private fun maybeSendToUnifiedEndpoint(dataPoint: CellularDataPoint) {
+        if (unifiedEndpointEnabled.value) {
+            serviceScope.launch { unifiedSender.submit(dataPoint) }
+        }
     }
 
     /**
@@ -546,7 +577,9 @@ class TrackingService : Service() {
         if (logToCsv) {
             // Tag the CSV row only — currentMetrics keeps trigger == null so that
             // event detection in updateMetrics never compares against a stale trigger
-            logger.logDataPoint(updated.copy(trigger = CellularDataPoint.TRIGGER_PERIODIC))
+            val periodicRow = updated.copy(trigger = CellularDataPoint.TRIGGER_PERIODIC)
+            logger.logDataPoint(periodicRow)
+            maybeSendToUnifiedEndpoint(periodicRow)
 
             // Log neighbor cells observed at this instant, stamped with the same
             // timestamp/location as the main row for offline correlation.
@@ -567,6 +600,7 @@ class TrackingService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         TrackingRepository.setServiceRunning(false)
+        cellularMonitor.stop()
         serviceJob.cancel()
     }
 
