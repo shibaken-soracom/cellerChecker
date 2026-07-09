@@ -63,3 +63,7 @@ DashboardViewModel ──► DashboardScreen      UnifiedEndpointSender ──�
 - `data/network/UnifiedEndpointSender.kt` — ordered send queue with retry for the Unified Endpoint.
 - `data/settings/SettingsRepository.kt` — DataStore-backed persistence for the upload toggle.
 - `util/EarfcnBandTable.kt` — EARFCN → band conversion.
+
+## License
+
+MIT License — see [LICENSE](LICENSE) for details. Free to use, modify, and distribute for personal or commercial purposes, provided "as is" without warranty.
