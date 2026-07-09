@@ -1,4 +1,4 @@
-# CellerChecker
+# CellularChecker
 
 Android app that logs cellular signal metrics (LTE / 5G NR) together with GPS location, for field surveys of mobile network coverage and quality. Runs as a foreground service, samples every 30 seconds plus on network events, and appends everything to CSV files on the device.
 
@@ -32,7 +32,7 @@ On first launch the onboarding flow requests the required permissions (foregroun
 
 ## Data format
 
-Log files are written to the app's external files directory (`Android/data/com.example.cellerchecker/files/`).
+Log files are written to the app's external files directory (`Android/data/com.example.cellularchecker/files/`).
 
 `cell_logs.csv` columns:
 

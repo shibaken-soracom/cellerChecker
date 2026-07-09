@@ -22,6 +22,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "CellerChecker"
+rootProject.name = "CellularChecker"
 include(":app")
  

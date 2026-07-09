@@ -1,10 +1,10 @@
 # Project Plan
 
-CellerChecker: A cellular signal and location logging app. Extend it to capture detailed LTE metrics: CI, eNB, CID, TAC, PCI, BW, EARFCN, RSSI, SNR, CQI, TA. Add log clearing functionality.
+CellularChecker: A cellular signal and location logging app. Extend it to capture detailed LTE metrics: CI, eNB, CID, TAC, PCI, BW, EARFCN, RSSI, SNR, CQI, TA. Add log clearing functionality.
 
 ## Project Brief
 
-# Project Brief: CellerChecker
+# Project Brief: CellularChecker
 
 ## Features
 - **Advanced LTE Metric Capture**: Periodically logs high-granularity cellular data including Cell Identity (CI), eNodeB (eNB), Cell ID (CID), TAC, PCI, Bandwidth (BW), EARFCN, and signal quality metrics (RSSI, RSRP, RSRQ, SNR, CQI, TA).
@@ -25,7 +25,7 @@ CellerChecker: A cellular signal and location logging app. Extend it to capture 
 
 ### Task_1_Setup_Permissions_Theme: Configure AndroidManifest with permissions (ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION, ACCESS_BACKGROUND_LOCATION, READ_PHONE_STATE, POST_NOTIFICATIONS, FOREGROUND_SERVICE). Implement an energetic M3 theme with edge-to-edge support and a permission onboarding flow using Accompanist Permissions.
 - **Status:** COMPLETED
-- **Updates:** Successfully configured Task_1_Setup_Permissions_Theme for CellerChecker.
+- **Updates:** Successfully configured Task_1_Setup_Permissions_Theme for CellularChecker.
 - **Acceptance Criteria:**
   - Permissions correctly declared in AndroidManifest.xml
   - M3 color scheme and theme implemented
@@ -35,7 +35,7 @@ CellerChecker: A cellular signal and location logging app. Extend it to capture 
 
 ### Task_2_Data_Collection_Engine: Implement the core data collection logic using TelephonyManager for LTE metrics (RSRP, RSRQ, Session Status) and FusedLocationProvider for GPS coordinates. Create a Foreground Service that periodically samples these metrics and appends them to a local CSV file.
 - **Status:** COMPLETED
-- **Updates:** Successfully implemented Task_2_Data_Collection_Engine for CellerChecker.
+- **Updates:** Successfully implemented Task_2_Data_Collection_Engine for CellularChecker.
 - **Acceptance Criteria:**
   - TelephonyManager accurately fetches signal strength and session status
   - FusedLocationProvider fetches high-accuracy location
@@ -45,7 +45,7 @@ CellerChecker: A cellular signal and location logging app. Extend it to capture 
 
 ### Task_3_Dashboard_And_Logs: Design and build the Jetpack Compose dashboard for real-time monitoring of signal and location data. Implement log management features, including a view to see recorded entries and a mechanism to export/share the CSV file.
 - **Status:** COMPLETED
-- **Updates:** Successfully implemented Task_3_Dashboard_And_Logs for CellerChecker.
+- **Updates:** Successfully implemented Task_3_Dashboard_And_Logs for CellularChecker.
 - **Acceptance Criteria:**
   - Real-time dashboard updates with live network and GPS data
   - Energetic and easy-to-read M3 interface
@@ -55,7 +55,7 @@ CellerChecker: A cellular signal and location logging app. Extend it to capture 
 
 ### Task_5_Extend_LTE_Metrics: Extend the data collection engine and dashboard to capture and display detailed LTE metrics: CI, eNB, CID, TAC, PCI, BW, EARFCN, RSSI, SNR, CQI, and TA. Update the TelephonyManager logic and CSV export format to include these parameters.
 - **Status:** COMPLETED
-- **Updates:** Successfully implemented Task_5_Extend_LTE_Metrics for CellerChecker.
+- **Updates:** Successfully implemented Task_5_Extend_LTE_Metrics for CellularChecker.
 - **Acceptance Criteria:**
   - CI, eNB, CID, TAC, PCI, BW, EARFCN, RSSI, SNR, CQI, TA correctly captured via TelephonyManager
   - Dashboard UI updated to display all new LTE metrics
@@ -63,9 +63,9 @@ CellerChecker: A cellular signal and location logging app. Extend it to capture 
   - Build pass and app does not crash
 - **Duration:** 3m 27s
 
-### Task_4_Run_And_Verify: Finalize the application by adding an adaptive app icon matching the 'CellerChecker' function. Conduct comprehensive verification for stability and requirement alignment. Instruct the critic_agent to verify application stability (no crashes), confirm alignment with user requirements, and report any critical UI issues.
+### Task_4_Run_And_Verify: Finalize the application by adding an adaptive app icon matching the 'CellularChecker' function. Conduct comprehensive verification for stability and requirement alignment. Instruct the critic_agent to verify application stability (no crashes), confirm alignment with user requirements, and report any critical UI issues.
 - **Status:** COMPLETED
-- **Updates:** Successfully finalized Task_4_Run_And_Verify for CellerChecker.
+- **Updates:** Successfully finalized Task_4_Run_And_Verify for CellularChecker.
 - **Acceptance Criteria:**
   - Adaptive app icon implemented
   - Build pass and app does not crash
@@ -76,7 +76,7 @@ CellerChecker: A cellular signal and location logging app. Extend it to capture 
 
 ### Task_6_Clear_Logs: Implement the 'Clear Logs' functionality. Add a button or menu action to the UI that allows users to delete the recorded CSV data. Ensure the UI updates immediately to reflect the cleared state.
 - **Status:** COMPLETED
-- **Updates:** Successfully implemented Task_6_Clear_Logs for CellerChecker.
+- **Updates:** Successfully implemented Task_6_Clear_Logs for CellularChecker.
 Key actions:
 - Clear Logs Logic: Updated CSVLogger with a clearLogs() method that truncates the CSV file while preserving the 17-column header.
 - ViewModel: Added clearLogs(context) to DashboardViewModel to execute the clearing operation and refresh the UI state.

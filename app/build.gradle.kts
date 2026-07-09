@@ -14,11 +14,11 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "com.example.cellerchecker"
+    namespace = "com.example.cellularchecker"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.cellerchecker"
+        applicationId = "com.example.cellularchecker"
         minSdk = 29
         targetSdk = 35
         versionCode = 1
