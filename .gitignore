@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Release signing (keep out of git)
+release.keystore
+keystore.properties
+.claude/
